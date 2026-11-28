@@ -24,7 +24,7 @@ over-the-air updates from the GitHub releases.
 - A LiPo battery on the board's battery connector for wearing it.
 - An enclosure that leaves both buttons (**BOOT** and **PWR**) reachable.
 
-The GPS of the -G variant is not used yet: it is kept in reset (Settings › System › GPS).
+The GPS of the -G variant is used by the Map app (and kept in reset otherwise).
 
 ## Install
 
@@ -136,6 +136,7 @@ any app, Settings by default (Settings › Screen › Shortcut at the bottom).
 - **Info**: battery, power, microSD, network, firmware, memory.
 - **Calendar**: three concentric rings, see below.
 - **Tarot**: 78 round cards in a neon style, see below.
+- **Map** (-G board): the GPS position on offline maps, see below.
 
 ## Calendar
 
@@ -178,6 +179,31 @@ app opens it offers to download them (about 3 MB, Wi-Fi needed).
   side that came out. **BOOT** leaves.
 - The names with a church background are secular here: II The Seer, V The Teacher, XV The
   Chains, XX The Awakening.
+
+## Map (GPS, -G board)
+
+The position from the GPS on offline maps in the same dark neon style, north up. The GPS and
+the gyroscope are on only while the app is open.
+
+- **Direction without a compass**: the board has no magnetometer. While walking the GPS course
+  gives the direction (an arrow appears after a few steps); in between, the gyroscope's turn
+  rate around the vertical (taken from gravity, so it works hanging or flat) keeps it. Every
+  GPS course also corrects the gyroscope drift, and standing still the drift is learned from
+  the gyroscope alone; the first clear turns check which way the gyroscope turns.
+- **Bezel**: zoom. **Tap**: details (coordinates, speed, direction, satellites, accuracy,
+  altitude, UTC time, how many GPS messages arrived). **BOOT** leaves.
+- Without a valid clock (no Wi-Fi yet) the GPS time sets it, and the RTC.
+
+**Maps** are made on a computer from OpenStreetMap data (the pendant has no internet out there):
+
+```bash
+python3 tools/maps/make_map.py --center 45.4642,9.19 --radius 5 --out ./sd
+```
+
+then copy `sd/amulet` onto the microSD (`/amulet/maps/<z>/<x>/<y>.jpg`, 256 px tiles, plus
+`info.txt`). A 5 km radius at zoom 12-16 is about 400 tiles, 5-10 MB; a 20 km radius up to
+zoom 15 about 2000 tiles, 20-40 MB. Map data © OpenStreetMap contributors (ODbL), credited on
+the map.
 
 ## App files on the microSD (asset packs)
 

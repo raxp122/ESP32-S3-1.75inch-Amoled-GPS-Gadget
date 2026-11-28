@@ -1,0 +1,123 @@
+// gps.c - see gps.h
+#include "gps.h"
+#include "board.h"
+#include "power.h"
+#include <math.h>
+#include <string.h>
+#include <sys/time.h>
+#include <time.h>
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
+
+static const char *TAG = "gps";
+
+#define IMU_MS   40
+#define NMEA_MAX 2048
+
+static volatile gps_state_t state = GPS_OFF;
+static volatile bool want;
+static SemaphoreHandle_t mtx;
+static nmea_t parser;
+static heading_t head;
+static char text[NMEA_MAX];
+
+gps_state_t gps_state(void) { return state; }
+
+void gps_get(gps_info_t *info, float *heading)
+{
+    if (!mtx) { memset(info, 0, sizeof(*info)); *heading = -1; return; }
+    xSemaphoreTake(mtx, portMAX_DELAY);
+    *info = parser.info;
+    *heading = head.known ? head.yaw : -1;
+    xSemaphoreGive(mtx);
+}
+
+// no NTP yet: the satellites know the time
+static void set_clock(const gps_info_t *g)
+{
+    if (power_time_valid() || !g->date_ok || !g->time_ok || g->year < 2025) return;
+    struct tm t = {.tm_year = g->year - 1900, .tm_mon = g->mon - 1, .tm_mday = g->day,
+                   .tm_hour = g->hh, .tm_min = g->mm, .tm_sec = g->ss};
+    int32_t days = date_to_days((date_t){(int16_t)g->year, g->mon, g->day});
+    struct timeval tv = {.tv_sec = (time_t)days * 86400 + g->hh * 3600 + g->mm * 60 + g->ss};
+    settimeofday(&tv, NULL);
+    board_rtc_write(&t);
+    ESP_LOGI(TAG, "clock set from the GPS");
+}
+
+static void task(void *arg)
+{
+    board_gps_enable(true);
+    board_imu_gyro(true);
+    bool found = false;
+    for (int i = 0; i < 10 && !found && want; i++) {   // the module needs a moment after reset
+        vTaskDelay(pdMS_TO_TICKS(100));
+        found = board_gps_probe();
+    }
+    if (!found) {
+        ESP_LOGW(TAG, "LC76G not answering (not a -G board?)");
+        state = GPS_ABSENT;
+    } else {
+        state = GPS_RUNNING;
+    }
+    int64_t last_imu = esp_timer_get_time(), last_nmea = 0, still_since = 0;
+    uint32_t seen = 0;
+    while (want) {
+        int64_t now = esp_timer_get_time();
+        vec3_t a, g;
+        if (board_imu_read(&a, &g)) {
+            float dt = (now - last_imu) / 1e6f;
+            if (dt > 0.2f) dt = 0.2f;
+            float ac[3] = {a.x, a.y, a.z}, gy[3] = {g.x, g.y, g.z};
+            float rate = heading_rate(gy, ac);
+            float mag = sqrtf(a.x * a.x + a.y * a.y + a.z * a.z);
+            // still (no turn, no jolt) for a second: the gyroscope reading is all drift
+            if (fabsf(rate) < 3 && fabsf(mag - 1) < 0.05f) { if (!still_since) still_since = now; }
+            else still_since = 0;
+            xSemaphoreTake(mtx, portMAX_DELAY);
+            heading_gyro(&head, rate, dt);
+            if (still_since && now - still_since > 1000000 && parser.info.speed_kmh < 1) heading_still(&head, rate, dt);
+            xSemaphoreGive(mtx);
+        }
+        last_imu = now;
+        if (found && now - last_nmea > 1000000) {
+            last_nmea = now;
+            int n = board_gps_read(text, sizeof(text));   // ~200 ms, the gyroscope waits meanwhile
+            if (n > 0) {
+                xSemaphoreTake(mtx, portMAX_DELAY);
+                nmea_feed(&parser, text, n);
+                gps_info_t gi = parser.info;
+                if (gi.sentences != seen && gi.fix && gi.course_ok) heading_course(&head, gi.course, gi.speed_kmh);
+                seen = gi.sentences;
+                xSemaphoreGive(mtx);
+                set_clock(&gi);
+            }
+            last_imu = esp_timer_get_time();   // the read time is not a turn
+            continue;
+        }
+        vTaskDelay(pdMS_TO_TICKS(IMU_MS));
+    }
+    board_imu_gyro(false);
+    board_gps_enable(false);
+    state = GPS_OFF;
+    vTaskDelete(NULL);
+}
+
+void gps_start(void)
+{
+    if (!mtx) mtx = xSemaphoreCreateMutex();
+    if (want) return;
+    while (state != GPS_OFF) vTaskDelay(pdMS_TO_TICKS(20));   // a previous stop still finishing
+    xSemaphoreTake(mtx, portMAX_DELAY);
+    nmea_init(&parser);
+    heading_init(&head);
+    xSemaphoreGive(mtx);
+    want = true;
+    state = GPS_STARTING;
+    if (xTaskCreatePinnedToCore(task, "gps", 4096, NULL, 3, NULL, 0) != pdPASS) { want = false; state = GPS_OFF; }
+}
+
+void gps_stop(void) { want = false; }

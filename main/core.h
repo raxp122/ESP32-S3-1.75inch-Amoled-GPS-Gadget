@@ -117,6 +117,59 @@ void pack_reader_init(pack_reader_t *r);
 // feeds the next bytes of the pack (any split); false on a malformed pack or a callback failure
 bool pack_feed(pack_reader_t *r, const uint8_t *buf, size_t n, const pack_cb_t *cb, void *ctx);
 
+/* ---- GPS ----
+ * NMEA from the LC76G of the -G board: position, altitude, speed, course, satellites, UTC. */
+typedef struct {
+    bool     fix;                 // valid position (RMC status A or GGA quality > 0)
+    double   lat, lon;            // degrees, south / west negative
+    float    alt_m, hdop;
+    float    speed_kmh;           // RMC
+    float    course;              // degrees from north, clockwise (RMC); valid when course_ok
+    bool     course_ok;
+    uint8_t  sats_used, sats_view;
+    bool     time_ok, date_ok;
+    uint8_t  hh, mm, ss, day, mon;
+    uint16_t year;
+    uint32_t sentences, bad;      // valid sentences, bad checksums
+} gps_info_t;
+
+typedef struct { gps_info_t info; char buf[120]; uint8_t n; bool in_line; } nmea_t;
+
+void   nmea_init(nmea_t *p);
+void   nmea_feed(nmea_t *p, const char *data, size_t len);   // any chunks, noise in between is skipped
+bool   nmea_checksum_ok(const char *sentence);               // "$....*HH"
+double nmea_coord(const char *value, const char *hemi);      // "4807.038","N" -> 48.1173
+
+/* Heading without a magnetometer: the gyroscope turn rate around the vertical (from gravity)
+ * keeps the direction between GPS readings; while walking the GPS course pulls it back and
+ * also learns the gyroscope drift (bias) and, from the first turns, which way the gyroscope
+ * turns (sign). Standing still, the drift is learned from the gyroscope alone. */
+typedef struct {
+    float yaw;           // degrees from north, clockwise
+    float bias;          // gyroscope drift around the vertical, deg/s
+    float sign;          // +1 / -1: gyroscope direction relative to the compass
+    bool  known;         // the first course has set the direction
+    float since_course;  // gyroscope turn since the last course (for the sign check)
+    float last_course;
+    int   votes;         // sign check: + agrees, - disagrees
+} heading_t;
+
+#define HEADING_MIN_KMH 2.5f    // slower than this the GPS course is noise
+
+float wrap360(float a);
+float wrap180(float a);
+// turn rate around the vertical, deg/s clockwise seen from above: gyro (deg/s) and accel (g)
+// in the same axes; the accelerometer gives the vertical while the pendant is not jolted
+float heading_rate(const float gyro[3], const float accel[3]);
+void  heading_init(heading_t *h);
+void  heading_gyro(heading_t *h, float rate_dps, float dt);
+void  heading_course(heading_t *h, float course, float speed_kmh);
+void  heading_still(heading_t *h, float rate_dps, float dt);   // not moving: learn the drift
+
+/* map tiles: Web Mercator, 256 px tiles at zoom z (as OpenStreetMap) */
+void   map_project(double lat, double lon, int z, double *px, double *py);   // global pixels
+double geo_distance_m(double lat1, double lon1, double lat2, double lon2);
+
 /* ---- dice ----
  * A roll: count dice with `sides` faces, plus a modifier. Advantage / disadvantage roll every
  * die twice and keep the higher / lower one (for 1d20 it is the D&D rule). drop_lowest drops

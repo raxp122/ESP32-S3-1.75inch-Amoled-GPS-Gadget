@@ -217,17 +217,14 @@ static void s_reset(void)
     ui_toast(T(S_RESET_DONE));
     ui_rebuild();
 }
-static void v_gps(char *b, int n) { snprintf(b, n, "%s", on_off(g_set.gps_on)); }
-static void s_gps(void) { g_set.gps_on = !g_set.gps_on; board_gps_enable(g_set.gps_on); settings_mark(); }
 
 static const menu_item_t sys_items[] = {
     {IC_INFO, S_APP_INFO, NULL, NULL, NULL, NULL, &scr_info},
-    {IC_SATELLITE, S_GPS, NULL, v_gps, s_gps},
     {IC_REFRESH, S_RESTART, NULL, NULL, s_restart, .confirm = true},
     {IC_POWER, S_POWER_OFF, NULL, NULL, s_off, .confirm = true},
     {IC_TRASH, S_RESET, NULL, NULL, s_reset, .confirm = true},
 };
-static menu_t sys_menu = {S_SET_SYSTEM, sys_items, 5, 0};
+static menu_t sys_menu = {S_SET_SYSTEM, sys_items, 4, 0};
 
 /* ---------------- top level ---------------- */
 

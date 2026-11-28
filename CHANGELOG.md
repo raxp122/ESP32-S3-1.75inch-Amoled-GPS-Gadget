@@ -5,6 +5,14 @@ number of the published release (`0.1.<build>`).
 
 ## Next
 
+- Map app (-G board): GPS position on offline map tiles from the microSD, north up, zoom on
+  the bezel, details page. Heading without a magnetometer: GPS course while walking, gyroscope
+  turn rate around the vertical in between, drift and gyroscope direction learned on the way
+  (`heading_t` in core, with tests). NMEA parser in core (speed and course too). The GPS and
+  the gyroscope run only while the app is open; the GPS time sets an unset clock.
+- `tools/maps/make_map.py`: map tiles in the neon style from OpenStreetMap (Overpass) for an
+  area, ready to copy onto the microSD.
+- Settings › System › GPS removed (the Map app switches the GPS on and off).
 - Tarot app: 78 round cards in a neon style (22 major arcana drawn one by one, the minor arcana
   with their suit signs), one card or a three-card spread, reversed cards, meanings in Italian
   and English, shake to draw. Secular names for II, V, XV, XX. Orientation in the readings: a

@@ -12,7 +12,7 @@
 static const char *TAG = "board";
 
 static i2c_master_bus_handle_t bus;
-static i2c_master_dev_handle_t dev_tca, dev_rtc, dev_imu, dev_touch, dev_axp;
+static i2c_master_dev_handle_t dev_tca, dev_rtc, dev_imu, dev_touch, dev_axp, dev_gps_w, dev_gps_r;
 static bool imu_ok;
 
 static esp_err_t reg_write(i2c_master_dev_handle_t d, uint8_t reg, uint8_t val)
@@ -140,6 +140,8 @@ void board_init(void)
     dev_rtc = add_dev(ADDR_RTC);
     dev_imu = add_dev(ADDR_IMU);
     dev_touch = add_dev(ADDR_TOUCH);
+    dev_gps_w = add_dev(0x50);   // -G: the LC76G answers on two addresses (commands / data)
+    dev_gps_r = add_dev(0x54);
     axp_init();
     tca_init();
 
@@ -254,6 +256,55 @@ bool board_rtc_write(const struct tm *t)
 /* ---------------- IMU / buttons ---------------- */
 
 bool board_imu_ok(void) { return imu_ok; }
+
+void board_imu_gyro(bool on)
+{
+    if (!imu_ok) return;
+    // CTRL3: +-256 dps (128 LSB/dps), 112 Hz; CTRL7: accelerometer, plus the gyroscope when on
+    if (on) reg_write(dev_imu, 0x04, 0x46);
+    reg_write(dev_imu, 0x08, on ? 0x03 : 0x01);
+}
+
+bool board_imu_read(vec3_t *a, vec3_t *g)
+{
+    if (!imu_ok) return false;
+    uint8_t r[12];
+    if (reg_read(dev_imu, 0x35, r, 12) != ESP_OK) return false;
+    const float ka = 1.0f / 8192.0f, kg = 1.0f / 128.0f;
+    a->x = (int16_t)(r[0] | r[1] << 8) * ka;
+    a->y = (int16_t)(r[2] | r[3] << 8) * ka;
+    a->z = (int16_t)(r[4] | r[5] << 8) * ka;
+    g->x = (int16_t)(r[6] | r[7] << 8) * kg;
+    g->y = (int16_t)(r[8] | r[9] << 8) * kg;
+    g->z = (int16_t)(r[10] | r[11] << 8) * kg;
+    return true;
+}
+
+/* ---------------- GPS (LC76G, -G only) ---------------- */
+
+bool board_gps_probe(void)
+{
+    uint8_t ask[8] = {0x08, 0x00, 0x51, 0xAA, 0x04, 0x00, 0x00, 0x00};
+    return i2c_master_transmit(dev_gps_w, ask, sizeof(ask), 50) == ESP_OK;
+}
+
+int board_gps_read(char *buf, int max)
+{
+    // ask how many bytes are waiting, then ask for them: the module needs ~100 ms each time
+    uint8_t ask[8] = {0x08, 0x00, 0x51, 0xAA, 0x04, 0x00, 0x00, 0x00};
+    if (i2c_master_transmit(dev_gps_w, ask, sizeof(ask), 50) != ESP_OK) return -1;
+    vTaskDelay(pdMS_TO_TICKS(100));
+    uint8_t b[4] = {0};
+    if (i2c_master_receive(dev_gps_r, b, 4, 50) != ESP_OK) return -1;
+    uint32_t n = b[0] | b[1] << 8 | b[2] << 16 | (uint32_t)b[3] << 24;
+    if (n == 0 || n > 65536) return 0;
+    if (n > (uint32_t)max) n = max;
+    uint8_t req[8] = {0x00, 0x20, 0x51, 0xAA, (uint8_t)n, (uint8_t)(n >> 8), (uint8_t)(n >> 16), (uint8_t)(n >> 24)};
+    if (i2c_master_transmit(dev_gps_w, req, sizeof(req), 50) != ESP_OK) return -1;
+    vTaskDelay(pdMS_TO_TICKS(100));
+    if (i2c_master_receive(dev_gps_r, (uint8_t *)buf, n, 500) != ESP_OK) return -1;
+    return (int)n;
+}
 
 bool board_imu_accel(vec3_t *g)
 {

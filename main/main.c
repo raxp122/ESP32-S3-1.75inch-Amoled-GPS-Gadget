@@ -34,7 +34,7 @@ void app_main(void)
     board_init();
     settings_load();
     time_from_rtc();
-    board_gps_enable(g_set.gps_on);
+    board_gps_enable(false);   // -G: the Map app switches the GPS on while it is open
     power_init();         // charger for the battery in use, frequency scaling, light sleep
     sd_mount();
     media_scan();

@@ -190,6 +190,23 @@ typedef enum {
     S_TAROT_BROKEN,
     S_TAROT_REV_SHORT,
     S_TAROT_READ_HINT,
+    S_APP_MAP,
+    S_GPS_NONE,
+    S_GPS_SEARCH,
+    S_GPS_IN_VIEW,
+    S_GPS_STARTING,
+    S_MAP_ZOOM,
+    S_MAP_NO_TILES,
+    S_GPS_LAT,
+    S_GPS_LON,
+    S_GPS_SPEED,
+    S_GPS_HEADING,
+    S_GPS_SATS,
+    S_GPS_ACC,
+    S_GPS_ALT,
+    S_GPS_UTC,
+    S_GPS_MSGS,
+    S_GPS_BAD,
     S_COUNT
 } str_t;
 

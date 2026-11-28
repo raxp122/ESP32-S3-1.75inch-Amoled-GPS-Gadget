@@ -13,6 +13,7 @@
 extern int64_t sim_now_us;
 extern float sim_volts;
 extern bool sim_packs;
+extern int sim_gps;
 extern int sim_battery, sim_charging, sim_boot_held, sim_pwr_held, sim_media, sim_ota_progress;
 extern bool sim_sd;
 extern wifi_state_t sim_wifi;
@@ -48,7 +49,7 @@ static void ev(ev_t e, int x, int y)
 }
 
 // home ring: the order of main/apps/home.c
-enum { A_PENDANT, A_GALLERY, A_UPLOAD, A_DICE, A_CLOCK, A_SETTINGS, A_INFO, A_CALENDAR, A_TAROT, A_COUNT };
+enum { A_PENDANT, A_GALLERY, A_UPLOAD, A_DICE, A_CLOCK, A_SETTINGS, A_INFO, A_CALENDAR, A_TAROT, A_MAP, A_COUNT };
 static int home_sel;
 static void open_app(int a)
 {
@@ -318,6 +319,22 @@ int main(int argc, char **argv)
     ev(EV_TAP, SCR_C, SCR_C);
     ev(EV_BOOT_CLICK, 0, 0);
     g_set.tarot_three = 0;
+
+    // map: looking for satellites, then the position on the made-up town, zoomed in, details
+    sim_gps = 1;
+    open_app(A_MAP);
+    shot("52_map_searching");
+    sim_gps = 2;
+    run(600);
+    shot("53_map");
+    ev(EV_DIAL_CW, 400, 200);
+    run(300);
+    shot("54_map_zoom16");
+    ev(EV_TAP, SCR_C, SCR_C);
+    shot("55_map_details");
+    ev(EV_BOOT_CLICK, 0, 0);
+    ev(EV_BOOT_CLICK, 0, 0);
+    sim_gps = 0;
 
     // battery under the power-off threshold: the 30 s warning
     g_set.battery_off_pct = 20;

@@ -56,6 +56,10 @@ bool  board_rtc_write(const struct tm *utc);
 
 bool  board_imu_ok(void);
 bool  board_imu_accel(vec3_t *g);      // in g
+void  board_imu_gyro(bool on);          // the gyroscope costs power: on only while needed
+bool  board_imu_read(vec3_t *accel, vec3_t *gyro);   // g and deg/s
+bool  board_gps_probe(void);            // the LC76G answers (out of reset, -G board)
+int   board_gps_read(char *buf, int max);   // NMEA text waiting in the module (blocks ~200 ms); -1 error
 
 bool  board_btn_boot(void);            // true = pressed
 bool  board_btn_pwr(void);

@@ -1,6 +1,10 @@
 // core.c - see core.h
 #include "core.h"
 #include <ctype.h>
+#include <math.h>
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -294,6 +298,207 @@ bool pack_feed(pack_reader_t *r, const uint8_t *b, size_t n, const pack_cb_t *cb
         }
     }
     return true;
+}
+
+/* ---------------- GPS ---------------- */
+
+static int hexv(char c)
+{
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    return -1;
+}
+
+bool nmea_checksum_ok(const char *s)
+{
+    if (!s || s[0] != '$') return false;
+    uint8_t sum = 0;
+    const char *p = s + 1;
+    while (*p && *p != '*') sum ^= (uint8_t)*p++;
+    if (*p != '*') return false;
+    int h = hexv(p[1]), l = hexv(p[2]);
+    return h >= 0 && l >= 0 && ((h << 4) | l) == sum;
+}
+
+double nmea_coord(const char *v, const char *hemi)
+{
+    if (!v || !*v) return 0;
+    double raw = strtod(v, NULL);
+    int deg = (int)(raw / 100);
+    double d = deg + (raw - deg * 100) / 60.0;
+    if (hemi && (*hemi == 'S' || *hemi == 'W')) d = -d;
+    return d;
+}
+
+void nmea_init(nmea_t *p) { memset(p, 0, sizeof(*p)); }
+
+static int split_fields(char *s, char **f, int max)
+{
+    int n = 0;
+    f[n++] = s;
+    for (char *p = s; *p && n < max; p++)
+        if (*p == ',') { *p = 0; f[n++] = p + 1; }
+    return n;
+}
+
+static void nmea_time(const char *t, gps_info_t *g)
+{
+    if (strlen(t) < 6) return;
+    g->hh = (uint8_t)((t[0] - '0') * 10 + (t[1] - '0'));
+    g->mm = (uint8_t)((t[2] - '0') * 10 + (t[3] - '0'));
+    g->ss = (uint8_t)((t[4] - '0') * 10 + (t[5] - '0'));
+    g->time_ok = g->hh < 24 && g->mm < 60 && g->ss < 61;
+}
+
+static void nmea_line(nmea_t *p, char *s)
+{
+    gps_info_t *g = &p->info;
+    if (!nmea_checksum_ok(s)) { g->bad++; return; }
+    *strchr(s, '*') = 0;
+    char *f[24];
+    int n = split_fields(s + 1, f, 24);
+    if (strlen(f[0]) < 5) return;
+    const char *type = f[0] + 2;   // GPRMC, GNRMC...: the talker does not matter
+    g->sentences++;
+    if (!strcmp(type, "RMC") && n >= 10) {
+        nmea_time(f[1], g);
+        bool valid = f[2][0] == 'A';
+        if (valid && f[3][0] && f[5][0]) {
+            g->lat = nmea_coord(f[3], f[4]);
+            g->lon = nmea_coord(f[5], f[6]);
+        }
+        g->fix = valid;
+        g->speed_kmh = f[7][0] ? (float)(atof(f[7]) * 1.852) : 0;
+        g->course_ok = valid && f[8][0];
+        if (g->course_ok) g->course = wrap360((float)atof(f[8]));
+        if (strlen(f[9]) >= 6) {
+            g->day = (uint8_t)((f[9][0] - '0') * 10 + (f[9][1] - '0'));
+            g->mon = (uint8_t)((f[9][2] - '0') * 10 + (f[9][3] - '0'));
+            g->year = (uint16_t)(2000 + (f[9][4] - '0') * 10 + (f[9][5] - '0'));
+            g->date_ok = g->day >= 1 && g->day <= 31 && g->mon >= 1 && g->mon <= 12;
+        }
+    } else if (!strcmp(type, "GGA") && n >= 10) {
+        nmea_time(f[1], g);
+        int q = atoi(f[6]);
+        g->sats_used = (uint8_t)atoi(f[7]);
+        g->hdop = (float)atof(f[8]);
+        if (q > 0 && f[2][0] && f[4][0]) {
+            g->lat = nmea_coord(f[2], f[3]);
+            g->lon = nmea_coord(f[4], f[5]);
+            g->alt_m = (float)atof(f[9]);
+            g->fix = true;
+        } else if (q == 0) {
+            g->fix = false;
+        }
+    } else if (!strcmp(type, "GSV") && n >= 4) {
+        int in_view = atoi(f[3]);
+        if (atoi(f[2]) == 1) g->sats_view = 0;   // first message of a cycle
+        if (in_view > g->sats_view) g->sats_view = (uint8_t)(in_view > 255 ? 255 : in_view);
+    }
+}
+
+void nmea_feed(nmea_t *p, const char *d, size_t len)
+{
+    for (size_t i = 0; i < len; i++) {
+        char c = d[i];
+        if (c == '$') { p->in_line = true; p->n = 0; }
+        if (!p->in_line) continue;
+        if (c == '\r' || c == '\n' || c == 0) {
+            if (p->n) { p->buf[p->n] = 0; nmea_line(p, p->buf); }
+            p->in_line = false;
+            p->n = 0;
+            continue;
+        }
+        if (p->n < sizeof(p->buf) - 1) p->buf[p->n++] = c;
+        else { p->in_line = false; p->n = 0; }   // too long: dropped
+    }
+}
+
+float wrap360(float a)
+{
+    a = fmodf(a, 360.0f);
+    return a < 0 ? a + 360.0f : a;
+}
+
+float wrap180(float a)
+{
+    a = wrap360(a);
+    return a > 180.0f ? a - 360.0f : a;
+}
+
+float heading_rate(const float gy[3], const float ac[3])
+{
+    float n = sqrtf(ac[0] * ac[0] + ac[1] * ac[1] + ac[2] * ac[2]);
+    if (n < 0.5f || n > 1.5f) return 0;   // jolted: no reliable vertical
+    // the accelerometer at rest points up: a turn clockwise seen from above is negative about it
+    return -(gy[0] * ac[0] + gy[1] * ac[1] + gy[2] * ac[2]) / n;
+}
+
+void heading_init(heading_t *h) { memset(h, 0, sizeof(*h)); h->sign = 1; }
+
+void heading_gyro(heading_t *h, float rate, float dt)
+{
+    float d = h->sign * (rate - h->bias) * dt;
+    h->since_course += d;
+    if (h->known) h->yaw = wrap360(h->yaw + d);
+}
+
+void heading_course(heading_t *h, float course, float kmh)
+{
+    if (kmh < HEADING_MIN_KMH) return;
+    course = wrap360(course);
+    if (!h->known) {
+        h->yaw = course;
+        h->known = true;
+    } else {
+        // sign check: during a clear turn the gyroscope and the GPS must agree on the side
+        float turn = wrap180(course - h->last_course);
+        if (fabsf(turn) > 20 && fabsf(h->since_course) > 10) {
+            h->votes += (turn > 0) == (h->since_course > 0) ? 1 : -1;
+            if (h->votes <= -3) {   // the other way round: start again from the GPS
+                h->sign = -h->sign;
+                h->votes = 0;
+                h->bias = 0;
+                h->yaw = course;
+            }
+            if (h->votes > 10) h->votes = 10;
+        }
+        float err = wrap180(course - h->yaw);
+        h->yaw = wrap360(h->yaw + 0.3f * err);
+        // walking straight, the error left over is drift: a little of it goes into the bias
+        // (one course a second); in a turn the error is mostly the GPS lagging behind
+        if (fabsf(turn) < 8) h->bias -= h->sign * 0.01f * err;
+        if (h->bias > 5) h->bias = 5;
+        if (h->bias < -5) h->bias = -5;
+    }
+    h->last_course = course;
+    h->since_course = 0;
+}
+
+void heading_still(heading_t *h, float rate, float dt)
+{
+    float k = dt / 5.0f;   // about 5 s to settle
+    if (k > 1) k = 1;
+    h->bias += (rate - h->bias) * k;
+}
+
+void map_project(double lat, double lon, int z, double *px, double *py)
+{
+    if (lat > 85.05112878) lat = 85.05112878;
+    if (lat < -85.05112878) lat = -85.05112878;
+    double size = 256.0 * (double)(1u << z);
+    double s = sin(lat * M_PI / 180.0);
+    *px = (lon + 180.0) / 360.0 * size;
+    *py = (0.5 - log((1 + s) / (1 - s)) / (4 * M_PI)) * size;
+}
+
+double geo_distance_m(double la1, double lo1, double la2, double lo2)
+{
+    double r = 6371000.0, p1 = la1 * M_PI / 180, p2 = la2 * M_PI / 180;
+    double dp = p2 - p1, dl = (lo2 - lo1) * M_PI / 180;
+    double a = sin(dp / 2) * sin(dp / 2) + cos(p1) * cos(p2) * sin(dl / 2) * sin(dl / 2);
+    return 2 * r * atan2(sqrt(a), sqrt(1 - a));
 }
 
 /* ---------------- dice ---------------- */

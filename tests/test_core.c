@@ -1,4 +1,5 @@
 // Native tests of main/core.c:  cd tests && make
+#include <math.h>
 #include "core.h"
 #include <stdio.h>
 #include <string.h>
@@ -383,8 +384,114 @@ static void test_pack(void)
     }
 }
 
+/* ---- GPS ---- */
+static void nmea_put(char *out, const char *body)   // appends "$body*HH\r\n"
+{
+    unsigned char sum = 0;
+    for (const char *c = body; *c; c++) sum ^= (unsigned char)*c;
+    sprintf(out + strlen(out), "$%s*%02X\r\n", body, sum);
+}
+#define NEAR(a, b, e) (fabs((double)(a) - (double)(b)) < (e))
+
+static void test_gps(void)
+{
+    CHECK(nmea_checksum_ok("$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47"));
+    CHECK(!nmea_checksum_ok("$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*48"));
+    CHECK(NEAR(nmea_coord("4807.038", "N"), 48.1173, 1e-4));
+    CHECK(NEAR(nmea_coord("01131.000", "W"), -11.516667, 1e-5));
+    char s[1024];
+    nmea_t p;
+    // no fix yet: satellites in view, time known
+    s[0] = 0;
+    nmea_put(s, "GNGGA,101530.000,,,,,0,00,99.0,,M,,M,,");
+    nmea_put(s, "GPGSV,2,1,07,01,40,083,,02,17,308,,03,13,172,,04,09,034,");
+    nmea_put(s, "GPGSV,2,2,07,05,40,083,,06,17,308,,07,13,172,");
+    nmea_put(s, "GNRMC,101530.000,V,,,,,,,231126,,,N");
+    nmea_init(&p);
+    nmea_feed(&p, s, strlen(s));
+    CHECK(!p.info.fix && p.info.sats_view == 7 && p.info.sentences == 4);
+    CHECK(p.info.time_ok && p.info.hh == 10 && p.info.mm == 15 && p.info.ss == 30);
+    CHECK(p.info.date_ok && p.info.day == 23 && p.info.mon == 11 && p.info.year == 2026);
+    CHECK(!p.info.course_ok);
+    // a fix, walking north-east, fed in odd chunks with noise between sentences
+    strcpy(s, "garbage");
+    nmea_put(s, "GNGGA,101531.000,4527.9420,N,00911.4100,E,1,09,0.8,122.5,M,47.0,M,,");
+    strcat(s, "\r\n");
+    nmea_put(s, "GNRMC,101531.000,A,4527.9420,N,00911.4100,E,2.70,45.5,231126,,,A");
+    nmea_init(&p);
+    for (size_t i = 0; i < strlen(s); i += 5) nmea_feed(&p, s + i, strlen(s) - i < 5 ? strlen(s) - i : 5);
+    CHECK(p.info.fix && NEAR(p.info.lat, 45.4657, 1e-3) && NEAR(p.info.lon, 9.1902, 1e-3));
+    CHECK(NEAR(p.info.alt_m, 122.5, 1e-3) && p.info.sats_used == 9 && NEAR(p.info.hdop, 0.8, 1e-3));
+    CHECK(p.info.course_ok && NEAR(p.info.course, 45.5, 1e-3) && NEAR(p.info.speed_kmh, 5.0, 0.01));
+    // southern / western hemisphere, a corrupted sentence is counted and ignored
+    s[0] = 0;
+    nmea_put(s, "GNRMC,120000.000,A,3352.0000,S,15112.0000,E,0,0,010126,,,A");
+    s[20] = 'X';
+    nmea_put(s, "GPRMC,120000.000,A,3352.0000,S,07000.0000,W,0,0,010126,,,A");
+    nmea_init(&p);
+    nmea_feed(&p, s, strlen(s));
+    CHECK(p.info.bad == 1 && NEAR(p.info.lat, -33.8667, 1e-3) && NEAR(p.info.lon, -70.0, 1e-3));
+
+    CHECK(NEAR(wrap360(-10), 350, 1e-4) && NEAR(wrap360(725), 5, 1e-4) && NEAR(wrap180(350), -10, 1e-4));
+    // the vertical from gravity, whatever the pendant's orientation
+    float up_z[3] = {0, 0, 1}, gz[3] = {0, 0, 10};
+    CHECK(NEAR(heading_rate(gz, up_z), -10, 1e-4));
+    float up_y[3] = {0, 1, 0}, gy[3] = {0, 10, 0};   // hanging: the screen upright
+    CHECK(NEAR(heading_rate(gy, up_y), -10, 1e-4));
+    float jolt[3] = {0, 0, 2.5f};
+    CHECK(heading_rate(gz, jolt) == 0);
+
+    heading_t h;
+    heading_init(&h);
+    heading_gyro(&h, 30, 1);   // no direction yet: nothing to turn
+    CHECK(!h.known);
+    heading_course(&h, 90, 1.0f);   // too slow: ignored
+    CHECK(!h.known);
+    heading_course(&h, 90, 5);
+    CHECK(h.known && NEAR(h.yaw, 90, 1e-3));
+    heading_gyro(&h, 10, 2);   // turns right 20 degrees between two GPS readings
+    CHECK(NEAR(h.yaw, 110, 1e-3));
+    // a constant drift: walking straight north-east, the gyroscope says it turns 2 deg/s
+    heading_init(&h);
+    heading_course(&h, 45, 5);
+    for (int t = 0; t < 600; t++) {
+        for (int k = 0; k < 25; k++) heading_gyro(&h, 2.0f, 0.04f);
+        heading_course(&h, 45, 5);
+    }
+    CHECK(NEAR(h.bias, 2.0, 0.1));
+    for (int k = 0; k < 250; k++) heading_gyro(&h, 2.0f, 0.04f);   // 10 s without GPS
+    CHECK(fabsf(wrap180(h.yaw - 45)) < 3);
+    // a gyroscope mounted the other way round: found out after a few turns
+    heading_init(&h);
+    float course = 0;
+    heading_course(&h, course, 5);
+    for (int turn = 0; turn < 6; turn++) {
+        for (int k = 0; k < 25; k++) heading_gyro(&h, -30.0f, 0.04f);   // turns right 30 deg, gyro says left
+        course = wrap360(course + 30);
+        heading_course(&h, course, 5);
+    }
+    CHECK(h.sign < 0);
+    for (int k = 0; k < 25; k++) heading_gyro(&h, -30.0f, 0.04f);
+    CHECK(fabsf(wrap180(h.yaw - wrap360(course + 30))) < 8);
+    // standing still: the drift is learned from the gyroscope
+    heading_init(&h);
+    for (int k = 0; k < 500; k++) heading_still(&h, 0.7f, 0.04f);
+    CHECK(NEAR(h.bias, 0.7, 0.02));
+
+    double x, y;
+    map_project(0, 0, 0, &x, &y);
+    CHECK(NEAR(x, 128, 1e-6) && NEAR(y, 128, 1e-6));
+    map_project(45.4642, 9.19, 16, &x, &y);   // Milan, zoom 16: tile 34440 / 23454
+    CHECK((int)(x / 256) == 34440 && (int)(y / 256) == 23454);
+    map_project(-33.86, 151.21, 12, &x, &y);   // Sydney, zoom 12: tile 3768 / 2457
+    CHECK((int)(x / 256) == 3768 && (int)(y / 256) == 2457);
+    CHECK(NEAR(geo_distance_m(45.0, 9.0, 45.0, 9.01), 786.7, 1.0));
+    CHECK(NEAR(geo_distance_m(45.0, 9.0, 46.0, 9.0), 111195, 10));
+}
+
 int main(void)
 {
+    test_gps();
     test_pack();
     test_media_filter();
     test_calendar();
