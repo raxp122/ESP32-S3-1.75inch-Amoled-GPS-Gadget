@@ -489,8 +489,94 @@ static void test_gps(void)
     CHECK(NEAR(geo_distance_m(45.0, 9.0, 46.0, 9.0), 111195, 10));
 }
 
+/* ---- vector maps: a tiny encoder to build blobs ---- */
+static size_t vput(uint8_t *b, uint32_t v)
+{
+    size_t n = 0;
+    do { uint8_t c = v & 0x7F; v >>= 7; b[n++] = c | (v ? 0x80 : 0); } while (v);
+    return n;
+}
+static uint32_t zig(int32_t v) { return ((uint32_t)v << 1) ^ (uint32_t)(v >> 31); }
+
+static void test_amv(void)
+{
+    uint8_t b[256];
+    size_t o = 0;
+    o += vput(b + o, 2);   // names
+    o += vput(b + o, 8); memcpy(b + o, "Via Roma", 8); o += 8;
+    o += vput(b + o, 6); memcpy(b + o, "Arno \xC3\xA8", 6); o += 6;
+    o += vput(b + o, 2);   // features
+    b[o++] = AMV_PRIMARY; b[o++] = 1; o += vput(b + o, 0);
+    o += vput(b + o, 3);
+    int pts[3][2] = {{100, 200}, {-50, 4200}, {4096, 0}};
+    int px = 0, py = 0;
+    for (int i = 0; i < 3; i++) { o += vput(b + o, zig(pts[i][0] - px)); o += vput(b + o, zig(pts[i][1] - py)); px = pts[i][0]; py = pts[i][1]; }
+    b[o++] = AMV_WATER; b[o++] = 2;
+    o += vput(b + o, 4);
+    int sq[4][2] = {{0, 0}, {300, 0}, {300, 300}, {0, 300}};
+    px = py = 0;
+    for (int i = 0; i < 4; i++) { o += vput(b + o, zig(sq[i][0] - px)); o += vput(b + o, zig(sq[i][1] - py)); px = sq[i][0]; py = sq[i][1]; }
+    amv_tile_t t;
+    amv_feature_t f;
+    int16_t xy[16];
+    CHECK(amv_tile_open(&t, b, o) && t.n_names == 2 && t.left == 2);
+    CHECK(amv_next(&t, &f, xy, 8) && f.kind == AMV_PRIMARY && f.named && !f.area && f.n == 3);
+    CHECK(f.name_len == 8 && !memcmp(f.name, "Via Roma", 8));
+    CHECK(xy[0] == 100 && xy[1] == 200 && xy[2] == -50 && xy[3] == 4200 && xy[4] == 4096 && xy[5] == 0);
+    CHECK(amv_next(&t, &f, xy, 2) && f.kind == AMV_WATER && f.area && !f.named && f.n == 4);
+    CHECK(xy[2] == 300 && xy[3] == 0);   // only 2 points kept, the rest skipped
+    CHECK(!amv_next(&t, &f, xy, 8) && !t.bad);
+    for (size_t cut = 0; cut < o; cut++) {   // any truncation is caught, never read past the end
+        amv_tile_t u;
+        int k = 0;
+        if (amv_tile_open(&u, b, cut)) while (amv_next(&u, &f, xy, 8)) k++;
+        CHECK(k < 2);
+    }
+    // header and index
+    uint8_t h[AMV_HEADER + 3 * AMV_ENTRY] = {0};
+    memcpy(h, "AMV1", 4);
+    h[4] = 3;
+    uint32_t keys[3][3] = {{8, 136, 92}, {14, 8710, 5900}, {14, 8710, 5901}};
+    for (int i = 0; i < 3; i++) {
+        uint8_t *e = h + AMV_HEADER + i * AMV_ENTRY;
+        e[0] = (uint8_t)keys[i][0];
+        for (int k = 0; k < 4; k++) { e[4 + k] = (uint8_t)(keys[i][1] >> (8 * k)); e[8 + k] = (uint8_t)(keys[i][2] >> (8 * k)); }
+        e[12] = (uint8_t)(100 + i);
+    }
+    amv_header_t hd;
+    CHECK(amv_parse_header(h, sizeof(h), sizeof(h), &hd) && hd.count == 3);
+    CHECK(!amv_parse_header(h, sizeof(h), sizeof(h) - 1, &hd));
+    CHECK(amv_find(h + AMV_HEADER, 3, 14, 8710, 5901) == 2 && amv_find(h + AMV_HEADER, 3, 8, 136, 92) == 0);
+    CHECK(amv_find(h + AMV_HEADER, 3, 14, 8710, 5902) == -1 && amv_find(h + AMV_HEADER, 3, 11, 0, 0) == -1);
+    amv_entry_t e;
+    amv_entry(h + AMV_HEADER, 1, &e);
+    CHECK(e.level == 14 && e.x == 8710 && e.y == 5900 && e.offset == 101);
+}
+
+static void test_catalog(void)
+{
+    char t[] = "# maps\nEurope|Italy|Centro|europe-italy-centro.amv|312000000|20261201\r\n"
+               "Europe|Italy|Isole|europe-italy-isole.amv|150000|20261201\n"
+               "bad line\n\nEurope|Malta|Malta|europe-malta.amv|4100000000|20261130";
+    map_entry_t e[8];
+    int n = catalog_parse(t, e, 8);
+    CHECK(n == 3);
+    CHECK(!strcmp(e[0].continent, "Europe") && !strcmp(e[0].area, "Centro") && e[0].bytes == 312000000ULL && e[0].date == 20261201);
+    CHECK(!strcmp(e[1].file, "europe-italy-isole.amv"));
+    CHECK(e[2].bytes == 4100000000ULL && !strcmp(e[2].country, "Malta"));
+    CHECK(catalog_parse(t, e, 0) == 0);
+    CHECK(text_match("Italia Centro", "cent") && text_match("Italia Centro", "") && !text_match("Isole", "cent"));
+    CHECK(text_match("Toscana", "TOSC") && !text_match(NULL, "x"));
+    char b[16];
+    fmt_bytes(312000000ULL, b, sizeof(b)); CHECK(!strcmp(b, "312 MB"));
+    fmt_bytes(1400000000ULL, b, sizeof(b)); CHECK(!strcmp(b, "1.4 GB"));
+    fmt_bytes(850000ULL, b, sizeof(b)); CHECK(!strcmp(b, "850 KB"));
+}
+
 int main(void)
 {
+    test_catalog();
+    test_amv();
     test_gps();
     test_pack();
     test_media_filter();

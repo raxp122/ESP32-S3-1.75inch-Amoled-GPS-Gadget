@@ -18,8 +18,8 @@ if [ ! -f obj/liblvgl.a ]; then
     wait
     ar rcs obj/liblvgl.a obj/*.o
 fi
-APPS="dice home gallery upload clock info quick settings_app keyboard wifi ota_app calendar battery_off tarot map"
-SRC="$M/ui.c $M/menu.c $M/i18n.c $M/core.c $M/power.c $M/fonts/*.c"
+APPS="dice home gallery upload clock info quick settings_app keyboard wifi ota_app calendar battery_off tarot map maps_app"
+SRC="$M/ui.c $M/menu.c $M/i18n.c $M/core.c $M/power.c $M/vmap.c $M/fonts/*.c"
 for a in $APPS; do SRC="$SRC $M/apps/$a.c"; done
 # the tarot pack, drawn once, with its JPEGs turned into raw RGB565 for the stubs
 if [ ! -f obj/packs/tarot/cards.txt ]; then
@@ -37,23 +37,9 @@ for f in glob.glob('obj/packs/tarot/**/*.jpg', recursive=True):
     open(f, 'wb').write(px)
 PY
 fi
-# map tiles of a made-up town for the Map scenes, raw like the cards
-if [ ! -f obj/maps/amulet/maps/info.txt ]; then
-    python3 sample_map.py obj/sample_osm.json
-    python3 ../maps/make_map.py --center 45.4642,9.19 --radius 1.2 --zooms 13-16 --osm obj/sample_osm.json --out obj/maps > /dev/null
-    python3 - <<'PY'
-from PIL import Image
-import glob, struct
-for f in glob.glob('obj/maps/**/*.jpg', recursive=True):
-    im = Image.open(f).convert('RGB')
-    w, h = im.size
-    px = bytearray(b'RAW5' + struct.pack('<HH', w, h))
-    for r, g, b in im.getdata():
-        px += struct.pack('<H', (r >> 3) << 11 | (g >> 2) << 5 | (b >> 3))
-    open(f, 'wb').write(px)
-PY
-fi
-gcc $CFLAGS -I$M -I$M/apps -DMAPS_DIR=\"obj/maps/amulet/maps\" $SRC stubs.c sim_main.c obj/liblvgl.a -lm -o obj/sim
+# the vector map of a made-up town (tools/sim/sample.amv, from sample_map.py + make_vector.py)
+mkdir -p obj/maps && cp sample.amv obj/maps/ && cp sample_catalog.txt obj/maps/catalog.txt
+gcc $CFLAGS -I$M -I$M/apps -DMAPS_DIR=\"obj/maps\" $SRC stubs.c sim_main.c obj/liblvgl.a -lm -o obj/sim
 rm -f out/*.ppm out/*.png
 ./obj/sim
 python3 - <<'PY'

@@ -19,3 +19,6 @@ int         packs_progress(void);      // 0-100
 const char *packs_error(void);
 // "/sdcard/amulet/apps/<name>/<file>"
 void        packs_path(const char *name, const char *file, char *out, int n);
+// any file of a release (e.g. a map) into path, in the background like packs_install (same
+// job state): written as path + ".part" and renamed when complete
+void        packs_fetch(const char *url, const char *path);

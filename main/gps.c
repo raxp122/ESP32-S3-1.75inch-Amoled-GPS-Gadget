@@ -23,6 +23,13 @@ static SemaphoreHandle_t mtx;
 static nmea_t parser;
 static heading_t head;
 static char text[NMEA_MAX];
+static volatile int64_t last_course_us;   // the last GPS course that corrected the heading
+
+heading_quality_t gps_heading_quality(void)
+{
+    if (!head.known) return HEADING_UNKNOWN;
+    return esp_timer_get_time() - last_course_us > HEADING_STALE_S * 1000000LL ? HEADING_STALE : HEADING_GOOD;
+}
 
 gps_state_t gps_state(void) { return state; }
 
@@ -90,7 +97,10 @@ static void task(void *arg)
                 xSemaphoreTake(mtx, portMAX_DELAY);
                 nmea_feed(&parser, text, n);
                 gps_info_t gi = parser.info;
-                if (gi.sentences != seen && gi.fix && gi.course_ok) heading_course(&head, gi.course, gi.speed_kmh);
+                if (gi.sentences != seen && gi.fix && gi.course_ok && gi.speed_kmh >= HEADING_MIN_KMH) {
+                    heading_course(&head, gi.course, gi.speed_kmh);
+                    last_course_us = esp_timer_get_time();
+                }
                 seen = gi.sentences;
                 xSemaphoreGive(mtx);
                 set_clock(&gi);

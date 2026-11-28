@@ -5,13 +5,18 @@ number of the published release (`0.1.<build>`).
 
 ## Next
 
-- Map app (-G board): GPS position on offline map tiles from the microSD, north up, zoom on
-  the bezel, details page. Heading without a magnetometer: GPS course while walking, gyroscope
-  turn rate around the vertical in between, drift and gyroscope direction learned on the way
-  (`heading_t` in core, with tests). NMEA parser in core (speed and course too). The GPS and
-  the gyroscope run only while the app is open; the GPS time sets an unset clock.
-- `tools/maps/make_map.py`: map tiles in the neon style from OpenStreetMap (Overpass) for an
-  area, ready to copy onto the microSD.
+- Map app (-G board): GPS position on vector maps drawn by the pendant (`vmap.c`): continuous
+  zoom on the bezel (clockwise in), street names, direction up or north up (long press), battery
+  at the top, the arrow and a hint show whether the direction is calibrated or the user should
+  walk again with the screen forward. Heading without a magnetometer: GPS course while walking,
+  gyroscope turn rate around the vertical in between, drift and gyroscope direction learned on
+  the way (`heading_t` in core, with tests). NMEA parser in core. GPS and gyroscope run only
+  while the app is open; the GPS time sets an unset clock.
+- Vector map format AMV (`core.h`, reader with tests) and converter `tools/maps/make_vector.py`
+  (OpenStreetMap .osm.pbf, three levels of detail, clipped and simplified tiles).
+- Settings › Maps: continent / country / area with keyboard search, size and free space,
+  download, installed maps with delete. `.github/workflows/maps.yml` builds the areas of
+  `tools/maps/regions.txt` from Geofabrik every month into the pre-release `maps` with a catalog.
 - Settings › System › GPS removed (the Map app switches the GPS on and off).
 - Tarot app: 78 round cards in a neon style (22 major arcana drawn one by one, the minor arcana
   with their suit signs), one card or a three-card spread, reversed cards, meanings in Italian

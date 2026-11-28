@@ -1,176 +1,51 @@
-// map.c - GPS position on offline maps (-G board).
+// map.c - GPS position on the vector maps of the microSD (-G board).
 //
-// Map tiles live on the microSD as /amulet/maps/<z>/<x>/<y>.jpg (256 px, Web Mercator, made by
-// tools/maps/make_map.py from OpenStreetMap data, dark neon style). The map is north up; the
-// position is a dot in the middle, with an arrow once the direction is known (GPS course while
-// walking, gyroscope in between: gps.c). Without tiles for the area a dim grid is drawn.
+// The maps (.amv, one per area: Settings › Maps downloads them) are drawn by vmap.c at any zoom
+// and turned so the walking direction is at the top (or north, long press switches). The
+// position is the dot in the middle; the arrow shows the direction once it is known (GPS
+// course while walking, gyroscope in between: gps.c). Its colour and a line at the bottom say
+// whether the direction is calibrated or the user should walk a few steps, screen forward.
 //
-// Bezel: zoom. Tap: details (coordinates, speed, satellites...). BOOT leaves (the GPS goes back
-// to sleep).
+// Bezel: zoom (clockwise in, anticlockwise out). Tap: details. Long press: north up / direction
+// up. BOOT leaves (the GPS goes back to sleep). The battery is shown at the top.
 #include "ui.h"
 #include "core.h"
 #include "gps.h"
 #include "media.h"
 #include "power.h"
-#include "sd.h"
 #include "settings.h"
+#include "vmap.h"
 #include <math.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
-#ifndef MAPS_DIR
-#define MAPS_DIR  SD_MOUNT "/amulet/maps"   // the simulator points it elsewhere
-#endif
-#define TILE      256
-#define REDRAW_PX 40        // the view is drawn again when the position moves this far from its centre
-#define C_GRID    lv_color_hex(0x1A1A24)
-#define ARROW_BOX 64
+#define MAX_LABELS 8
+#define ARROW_BOX  72
+#define MOVE_PX    6        // drawn again when the position moves this far on screen
+#define TURN_DEG   4        // ... or the map has to turn this much
 
-static uint16_t *view, *tile;               // never freed: the image points at view
+static uint16_t *view;                      // never freed: the image points at it
 static lv_image_dsc_t view_dsc;
-static lv_obj_t *img, *dot, *arrow, *top_l, *bottom_l, *msg_icon, *msg_title, *msg_text, *credit_l;
-static lv_point_precise_t arrow_pts[4];
-static int zoom = 15, zmin = 12, zmax = 16;
-static double view_x = -1e9, view_y = -1e9;  // global pixels of the drawn view's centre
-static int view_z = -1;
-static bool any_tile;
+static lv_obj_t *img, *dot, *arrow, *north_l, *bat_l, *sats_l, *bottom_l, *calib_l, *credit_l;
+static lv_obj_t *msg_icon, *msg_title, *msg_text, *label[MAX_LABELS];
+static lv_point_precise_t arrow_pts[5];
+static int n_maps;
+static bool drawn, have_data;
+static double drawn_lat, drawn_lon;
+static float drawn_zoom, drawn_rot;
 static uint32_t zoom_until;
 
-static void read_info(void)
+static float zoom(void)
 {
-    FILE *f = fopen(MAPS_DIR "/info.txt", "r");
-    if (!f) return;
-    char line[96];
-    while (fgets(line, sizeof(line), f)) {
-        int v;
-        if (sscanf(line, "minzoom=%d", &v) == 1 && v >= 1 && v <= 19) zmin = v;
-        if (sscanf(line, "maxzoom=%d", &v) == 1 && v >= 1 && v <= 19) zmax = v;
-    }
-    fclose(f);
-    if (zmax < zmin) zmax = zmin;
-    if (zoom < zmin) zoom = zmin;
-    if (zoom > zmax) zoom = zmax;
+    if (g_set.map_zoom4 < VMAP_ZMIN * 4 || g_set.map_zoom4 > VMAP_ZMAX * 4) g_set.map_zoom4 = 64;
+    return g_set.map_zoom4 / 4.0f;
 }
 
-static void fill(uint16_t c) { for (int i = 0; i < SCR_W * SCR_H; i++) view[i] = c; }
-
-static bool draw_tile(int z, int tx, int ty, int ox, int oy)
+static lv_obj_t *pill(lv_obj_t *root, const lv_font_t *f, lv_color_t c, int y)
 {
-    int n = 1 << z;
-    if (ty < 0 || ty >= n) return false;
-    tx = ((tx % n) + n) % n;
-    char p[80];
-    snprintf(p, sizeof(p), MAPS_DIR "/%d/%d/%d.jpg", z, tx, ty);
-    int len = 0;
-    uint8_t *j = media_read_file(p, &len, 256 * 1024);
-    bool ok = j && media_decode(j, len, tile, TILE, TILE);
-    free(j);
-    if (!ok) return false;
-    for (int y = 0; y < TILE; y++) {   // copy the visible part
-        int sy = oy + y;
-        if (sy < 0 || sy >= SCR_H) continue;
-        int x0 = ox < 0 ? -ox : 0, x1 = ox + TILE > SCR_W ? SCR_W - ox : TILE;
-        if (x1 > x0) memcpy(view + sy * SCR_W + ox + x0, tile + y * TILE + x0, (size_t)(x1 - x0) * 2);
-    }
-    return true;
-}
-
-// the view centred on (cx, cy) global pixels at zoom z
-static void render(double cx, double cy, int z)
-{
-    power_boost_begin();
-    fill(0);
-    int left = (int)floor(cx) - SCR_W / 2, top = (int)floor(cy) - SCR_H / 2;
-    any_tile = false;
-    for (int ty = (int)floor(top / (double)TILE); ty * TILE < top + SCR_H; ty++)
-        for (int tx = (int)floor(left / (double)TILE); tx * TILE < left + SCR_W; tx++)
-            any_tile |= draw_tile(z, tx, ty, tx * TILE - left, ty * TILE - top);
-    if (!any_tile) {   // no map here: a dim grid, so moving still shows
-        uint16_t g = (uint16_t)(0x1A >> 3 << 11 | 0x1A >> 2 << 5 | 0x24 >> 3);
-        int step = 64;
-        for (int y = 0; y < SCR_H; y++) {
-            bool row = ((y + top) % step + step) % step == 0;
-            for (int x = 0; x < SCR_W; x++)
-                if (row || ((x + left) % step + step) % step == 0) view[y * SCR_W + x] = g;
-        }
-    }
-    power_boost_end();
-    view_x = cx; view_y = cy; view_z = z;
-    lv_obj_invalidate(img);
-}
-
-static void place_marker(double gx, double gy, float heading)
-{
-    int x = (int)lround(gx - view_x) + SCR_C, y = (int)lround(gy - view_y) + SCR_C;
-    lv_obj_set_pos(dot, x - 9, y - 9);
-    if (heading < 0) { lv_obj_add_flag(arrow, LV_OBJ_FLAG_HIDDEN); return; }
-    lv_obj_remove_flag(arrow, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_set_pos(arrow, x - ARROW_BOX / 2, y - ARROW_BOX / 2);
-    // a chevron pointing the way, drawn by its corner points (no LVGL transforms)
-    static const float shape[4][2] = {{0, -30}, {17, -8}, {0, -15}, {-17, -8}};
-    float a = heading * (float)M_PI / 180, c = cosf(a), s = sinf(a);
-    for (int i = 0; i < 4; i++)
-        arrow_pts[i] = (lv_point_precise_t){ARROW_BOX / 2 + shape[i][0] * c - shape[i][1] * s,
-                                            ARROW_BOX / 2 + shape[i][0] * s + shape[i][1] * c};
-    static lv_point_precise_t closed[5];
-    for (int i = 0; i < 4; i++) closed[i] = arrow_pts[i];
-    closed[4] = arrow_pts[0];
-    lv_line_set_points(arrow, closed, 5);
-}
-
-static void set_mode(bool map)
-{
-    lv_obj_update_flag(img, LV_OBJ_FLAG_HIDDEN, !map);
-    lv_obj_update_flag(dot, LV_OBJ_FLAG_HIDDEN, !map);
-    if (!map) lv_obj_add_flag(arrow, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_update_flag(msg_icon, LV_OBJ_FLAG_HIDDEN, map);
-    lv_obj_update_flag(msg_title, LV_OBJ_FLAG_HIDDEN, map);
-    lv_obj_update_flag(msg_text, LV_OBJ_FLAG_HIDDEN, map);
-}
-
-static void update(void)
-{
-    gps_info_t g;
-    float heading;
-    gps_get(&g, &heading);
-    char b[96];
-    gps_state_t st = gps_state();
-    if (st == GPS_ABSENT || st != GPS_RUNNING || !g.fix) {
-        set_mode(false);
-        lv_obj_add_flag(credit_l, LV_OBJ_FLAG_HIDDEN);
-        if (st == GPS_ABSENT) {
-            ui_set_text(msg_title, T(S_GPS_NONE));
-            ui_set_text(msg_text, "");
-        } else {
-            ui_set_text(msg_title, T(S_GPS_SEARCH));
-            snprintf(b, sizeof(b), T(S_GPS_IN_VIEW), g.sats_view);
-            if (!g.sentences) snprintf(b, sizeof(b), "%s", T(S_GPS_STARTING));
-            ui_set_text(msg_text, b);
-        }
-        ui_set_text(top_l, "");
-        ui_set_text(bottom_l, "");
-        return;
-    }
-    set_mode(true);
-    double gx, gy;
-    map_project(g.lat, g.lon, zoom, &gx, &gy);
-    if (view_z != zoom || fabs(gx - view_x) > REDRAW_PX || fabs(gy - view_y) > REDRAW_PX) render(gx, gy, zoom);
-    place_marker(gx, gy, heading);
-    lv_obj_update_flag(credit_l, LV_OBJ_FLAG_HIDDEN, !any_tile);
-    snprintf(b, sizeof(b), IC_SATELLITE " %d", g.sats_used);
-    ui_set_text(top_l, b);
-    if (lv_tick_get() < zoom_until) snprintf(b, sizeof(b), T(S_MAP_ZOOM), zoom);
-    else if (!any_tile) snprintf(b, sizeof(b), "%s", T(S_MAP_NO_TILES));
-    else snprintf(b, sizeof(b), "%.1f km/h  \xC2\xB7  \xC2\xB1%d m", g.speed_kmh, (int)lroundf(g.hdop * 5));
-    ui_set_text(bottom_l, b);
-}
-
-static lv_obj_t *pill(lv_obj_t *root, const lv_font_t *f, int y)
-{
-    lv_obj_t *l = ui_label(root, f, C_TEXT, "");
+    lv_obj_t *l = ui_label(root, f, c, "");
     lv_obj_set_style_bg_color(l, C_BG, 0);
-    lv_obj_set_style_bg_opa(l, LV_OPA_70, 0);   // background opacity only: no extra layer
+    lv_obj_set_style_bg_opa(l, LV_OPA_70, 0);   // background only: no extra layer
     lv_obj_set_style_pad_hor(l, 10, 0);
     lv_obj_set_style_pad_ver(l, 3, 0);
     lv_obj_set_style_radius(l, 12, 0);
@@ -178,33 +53,144 @@ static lv_obj_t *pill(lv_obj_t *root, const lv_font_t *f, int y)
     return l;
 }
 
+static void set_arrow(float deg, lv_color_t col)
+{
+    static const float shape[5][2] = {{0, -32}, {18, -8}, {0, -16}, {-18, -8}, {0, -32}};
+    float a = deg * (float)M_PI / 180, c = cosf(a), s = sinf(a);
+    for (int i = 0; i < 5; i++)
+        arrow_pts[i] = (lv_point_precise_t){ARROW_BOX / 2 + shape[i][0] * c - shape[i][1] * s,
+                                            ARROW_BOX / 2 + shape[i][0] * s + shape[i][1] * c};
+    lv_line_set_points(arrow, arrow_pts, 5);
+    lv_obj_set_style_line_color(arrow, col, 0);
+}
+
+static void show_map(bool on)
+{
+    lv_obj_update_flag(img, LV_OBJ_FLAG_HIDDEN, !on);
+    lv_obj_update_flag(dot, LV_OBJ_FLAG_HIDDEN, !on);
+    if (!on) {
+        lv_obj_add_flag(arrow, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(north_l, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(credit_l, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(calib_l, LV_OBJ_FLAG_HIDDEN);
+        for (int i = 0; i < MAX_LABELS; i++) lv_obj_add_flag(label[i], LV_OBJ_FLAG_HIDDEN);
+    }
+    lv_obj_update_flag(msg_icon, LV_OBJ_FLAG_HIDDEN, on);
+    lv_obj_update_flag(msg_title, LV_OBJ_FLAG_HIDDEN, on);
+    lv_obj_update_flag(msg_text, LV_OBJ_FLAG_HIDDEN, on);
+}
+
+static void draw(double lat, double lon, float rot)
+{
+    vmap_label_t labels[MAX_LABELS];
+    int n = 0;
+    power_boost_begin();
+    have_data = vmap_render(view, SCR_W, SCR_H, lat, lon, zoom(), rot, labels, MAX_LABELS, &n);
+    power_boost_end();
+    lv_obj_invalidate(img);
+    for (int i = 0; i < MAX_LABELS; i++) {
+        lv_obj_update_flag(label[i], LV_OBJ_FLAG_HIDDEN, i >= n);
+        if (i >= n) continue;
+        ui_set_text(label[i], labels[i].text);
+        lv_obj_align(label[i], LV_ALIGN_CENTER, labels[i].x - SCR_C, labels[i].y - SCR_C - 12);
+    }
+    drawn = true;
+    drawn_lat = lat; drawn_lon = lon; drawn_zoom = zoom(); drawn_rot = rot;
+}
+
+static void update(void)
+{
+    gps_info_t g;
+    float heading;
+    gps_get(&g, &heading);
+    char b[128];
+    ui_battery_icon(b, sizeof(b));
+    ui_set_text(bat_l, b);
+    gps_state_t st = gps_state();
+    if (st != GPS_RUNNING || !g.fix) {
+        show_map(false);
+        ui_set_text(sats_l, "");
+        ui_set_text(bottom_l, "");
+        if (st == GPS_ABSENT) {
+            ui_set_text(msg_title, T(S_GPS_NONE));
+            ui_set_text(msg_text, "");
+        } else {
+            ui_set_text(msg_title, T(S_GPS_SEARCH));
+            if (g.sentences) snprintf(b, sizeof(b), T(S_GPS_IN_VIEW), g.sats_view);
+            else snprintf(b, sizeof(b), "%s", T(S_GPS_STARTING));
+            ui_set_text(msg_text, b);
+        }
+        return;
+    }
+    show_map(true);
+    heading_quality_t q = gps_heading_quality();
+    bool up = !g_set.map_north_up && heading >= 0;   // direction up once it is known
+    float rot = up ? heading : 0;
+    // draw again only when it shows: moved, turned or zoomed
+    double mx, my, dx, dy;
+    map_project(g.lat, g.lon, 20, &mx, &my);
+    map_project(drawn_lat, drawn_lon, 20, &dx, &dy);
+    double moved = hypot(mx - dx, my - dy) / pow(2, 20 - zoom());
+    if (!drawn || moved > MOVE_PX || fabsf(wrap180(rot - drawn_rot)) > TURN_DEG || drawn_zoom != zoom())
+        draw(g.lat, g.lon, rot);
+    // the arrow: up in direction-up mode, else turned by the heading
+    lv_obj_update_flag(arrow, LV_OBJ_FLAG_HIDDEN, heading < 0);
+    if (heading >= 0) set_arrow(up ? wrap180(heading - drawn_rot) : heading, q == HEADING_GOOD ? ui_accent() : C_DIM);
+    // north on the rim when the map is turned
+    lv_obj_update_flag(north_l, LV_OBJ_FLAG_HIDDEN, !up);
+    if (up) {
+        float a = (-drawn_rot - 90) * (float)M_PI / 180;
+        lv_obj_align(north_l, LV_ALIGN_CENTER, (int)(196 * cosf(a)), (int)(196 * sinf(a)));
+    }
+    // the direction: calibrated, to be found, or drifting
+    lv_obj_update_flag(calib_l, LV_OBJ_FLAG_HIDDEN, q == HEADING_GOOD);
+    if (q != HEADING_GOOD) ui_set_text(calib_l, T(q == HEADING_UNKNOWN ? S_MAP_WALK : S_MAP_RECAL));
+    lv_obj_update_flag(credit_l, LV_OBJ_FLAG_HIDDEN, !have_data);
+    snprintf(b, sizeof(b), IC_SATELLITE " %d", g.sats_used);
+    ui_set_text(sats_l, b);
+    if (lv_tick_get() < zoom_until) snprintf(b, sizeof(b), T(S_MAP_ZOOM_F), zoom());
+    else if (!have_data) snprintf(b, sizeof(b), "%s", T(n_maps ? S_MAP_NO_TILES : S_MAP_NONE));
+    else snprintf(b, sizeof(b), "%.1f km/h  \xC2\xB7  \xC2\xB1%d m", g.speed_kmh, (int)lroundf(g.hdop * 5));
+    ui_set_text(bottom_l, b);
+}
+
 static void enter(lv_obj_t *root, void *arg)
 {
-    if (!view) { view = media_frame_alloc(SCR_W, SCR_H); }
-    if (!tile) tile = media_frame_alloc(TILE, TILE);
-    if (!view || !tile) { ui_toast(T(S_ERR_MEMORY)); return; }
+    if (!view) view = media_frame_alloc(SCR_W, SCR_H);
+    if (!view) { ui_toast(T(S_ERR_MEMORY)); return; }
     view_dsc = (lv_image_dsc_t){
         .header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565, .w = SCR_W, .h = SCR_H, .stride = SCR_W * 2},
         .data_size = SCR_W * SCR_H * 2,
         .data = (const uint8_t *)view,
     };
-    read_info();
-    view_z = -1;
+    n_maps = vmap_load();
+    drawn = false;
     img = lv_image_create(root);
     lv_image_set_src(img, &view_dsc);
     lv_obj_set_pos(img, 0, 0);
+    for (int i = 0; i < MAX_LABELS; i++) {
+        label[i] = ui_label(root, &font_xs, lv_color_hex(0xB8B8D0), "");
+        lv_obj_add_flag(label[i], LV_OBJ_FLAG_HIDDEN);
+    }
     arrow = lv_line_create(root);
     lv_obj_set_size(arrow, ARROW_BOX, ARROW_BOX);
-    lv_obj_set_style_line_width(arrow, 4, 0);
-    lv_obj_set_style_line_color(arrow, ui_accent(), 0);
+    lv_obj_align(arrow, LV_ALIGN_CENTER, 0, 0);
+    lv_obj_set_style_line_width(arrow, 5, 0);
     lv_obj_set_style_line_rounded(arrow, true, 0);
     dot = ui_circle(root, 18, ui_accent());
     lv_obj_set_style_border_color(dot, C_TEXT, 0);
     lv_obj_set_style_border_width(dot, 3, 0);
-    top_l = pill(root, &font_s, -180);
-    bottom_l = pill(root, &font_xs, 176);
-    credit_l = ui_label(root, &font_xs, C_DIM, "\xC2\xA9 OpenStreetMap");
-    lv_obj_align(credit_l, LV_ALIGN_CENTER, 0, 204);
+    lv_obj_center(dot);
+    north_l = ui_label(root, &font_s, C_WARN, "N");
+    bat_l = pill(root, &font_s, C_DIM, -196);   // font_s: it has the battery icons
+    sats_l = pill(root, &font_s, C_TEXT, -160);
+    calib_l = pill(root, &font_xs, ui_accent(), 128);
+    lv_obj_set_width(calib_l, 300);
+    lv_label_set_long_mode(calib_l, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_align(calib_l, LV_TEXT_ALIGN_CENTER, 0);
+    bottom_l = pill(root, &font_xs, C_TEXT, 172);
+    credit_l = ui_label(root, &font_xs, C_FAINT, "\xC2\xA9 OpenStreetMap");
+    lv_obj_align(credit_l, LV_ALIGN_CENTER, 0, 200);
     msg_icon = ui_label(root, &font_icon, ui_accent(), IC_SATELLITE);
     lv_obj_align(msg_icon, LV_ALIGN_CENTER, 0, -90);
     msg_title = ui_label(root, &font_m, C_TEXT, "");
@@ -220,15 +206,22 @@ static void enter(lv_obj_t *root, void *arg)
 
 static void leave(void)
 {
-    if (ui_closing()) gps_stop();   // the details page on top keeps it running
+    if (ui_closing()) { gps_stop(); vmap_unload(); }   // the details page on top keeps them
+    settings_mark();
 }
 
 static bool event(ev_t e, int x, int y)
 {
-    if (e == EV_DIAL_CW || e == EV_DIAL_CCW) {
-        int z = zoom + (e == EV_DIAL_CW ? 1 : -1);
-        if (z >= zmin && z <= zmax) zoom = z;
+    if (e == EV_DIAL_CW || e == EV_DIAL_CCW) {   // clockwise: closer
+        int z = g_set.map_zoom4 + (e == EV_DIAL_CW ? 1 : -1);
+        if (z >= VMAP_ZMIN * 4 && z <= VMAP_ZMAX * 4) g_set.map_zoom4 = (uint8_t)z;
         zoom_until = lv_tick_get() + 1500;
+        update();
+        return true;
+    }
+    if (e == EV_LONG_PRESS) {
+        g_set.map_north_up = !g_set.map_north_up;
+        ui_toast(T(g_set.map_north_up ? S_MAP_NORTH_UP : S_MAP_DIR_UP));
         update();
         return true;
     }
@@ -247,7 +240,12 @@ static void v_lat(char *b, int n) { refresh(); if (gi.fix) snprintf(b, n, "%.6f"
 static void v_lon(char *b, int n) { refresh(); if (gi.fix) snprintf(b, n, "%.6f", gi.lon); else snprintf(b, n, "-"); }
 static void v_alt(char *b, int n) { refresh(); if (gi.fix) snprintf(b, n, "%d m", (int)lroundf(gi.alt_m)); else snprintf(b, n, "-"); }
 static void v_speed(char *b, int n) { refresh(); snprintf(b, n, "%.1f km/h", gi.speed_kmh); }
-static void v_head(char *b, int n) { refresh(); if (gh >= 0) snprintf(b, n, "%d\xC2\xB0", (int)lroundf(gh) % 360); else snprintf(b, n, "-"); }
+static void v_head(char *b, int n)
+{
+    refresh();
+    if (gh < 0) { snprintf(b, n, "%s", T(S_MAP_WALK_SHORT)); return; }
+    snprintf(b, n, "%d\xC2\xB0  \xC2\xB7  %s", (int)lroundf(gh) % 360, T(gps_heading_quality() == HEADING_GOOD ? S_MAP_CALIBRATED : S_MAP_STALE));
+}
 static void v_sats(char *b, int n) { refresh(); snprintf(b, n, "%d / %d", gi.sats_used, gi.sats_view); }
 static void v_acc(char *b, int n)
 {

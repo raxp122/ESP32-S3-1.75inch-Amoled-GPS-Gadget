@@ -501,6 +501,172 @@ double geo_distance_m(double la1, double lo1, double la2, double lo2)
     return 2 * r * atan2(sqrt(a), sqrt(1 - a));
 }
 
+/* ---------------- vector maps ---------------- */
+
+bool amv_parse_header(const uint8_t *b, size_t len, uint32_t fsize, amv_header_t *o)
+{
+    if (!b || len < AMV_HEADER || memcmp(b, "AMV1", 4)) return false;
+    amv_header_t h = {.count = rd32(b + 4), .s = (int32_t)rd32(b + 8), .w = (int32_t)rd32(b + 12),
+                      .n = (int32_t)rd32(b + 16), .e = (int32_t)rd32(b + 20), .date = rd32(b + 24)};
+    if ((uint64_t)AMV_HEADER + (uint64_t)h.count * AMV_ENTRY > fsize) return false;
+    if (o) *o = h;
+    return true;
+}
+
+void amv_entry(const uint8_t *index, uint32_t i, amv_entry_t *o)
+{
+    const uint8_t *p = index + (size_t)i * AMV_ENTRY;
+    o->level = p[0];
+    o->x = rd32(p + 4);
+    o->y = rd32(p + 8);
+    o->offset = rd32(p + 12);
+    o->size = rd32(p + 16);
+}
+
+static int amv_cmp(const amv_entry_t *e, int level, uint32_t x, uint32_t y)
+{
+    if (e->level != level) return e->level < level ? -1 : 1;
+    if (e->x != x) return e->x < x ? -1 : 1;
+    if (e->y != y) return e->y < y ? -1 : 1;
+    return 0;
+}
+
+int amv_find(const uint8_t *index, uint32_t count, int level, uint32_t x, uint32_t y)
+{
+    uint32_t lo = 0, hi = count;
+    while (lo < hi) {
+        uint32_t mid = lo + (hi - lo) / 2;
+        amv_entry_t e;
+        amv_entry(index, mid, &e);
+        int c = amv_cmp(&e, level, x, y);
+        if (!c) return (int)mid;
+        if (c < 0) lo = mid + 1; else hi = mid;
+    }
+    return -1;
+}
+
+static bool varint(amv_tile_t *t, uint32_t *v)
+{
+    uint32_t r = 0;
+    for (int s = 0; s < 35; s += 7) {
+        if (t->p >= t->end) { t->bad = true; return false; }
+        uint8_t b = *t->p++;
+        r |= (uint32_t)(b & 0x7F) << s;
+        if (!(b & 0x80)) { *v = r; return true; }
+    }
+    t->bad = true;
+    return false;
+}
+
+static int32_t unzig(uint32_t v) { return (int32_t)(v >> 1) ^ -(int32_t)(v & 1); }
+
+bool amv_tile_open(amv_tile_t *t, const uint8_t *blob, size_t len)
+{
+    memset(t, 0, sizeof(*t));
+    t->p = blob;
+    t->end = blob + len;
+    if (!varint(t, &t->n_names)) return false;
+    t->names = t->p;
+    for (uint32_t i = 0; i < t->n_names; i++) {   // skip the name table
+        uint32_t l;
+        if (!varint(t, &l) || (size_t)(t->end - t->p) < l) { t->bad = true; return false; }
+        t->p += l;
+    }
+    return varint(t, &t->left);
+}
+
+static bool amv_name(const amv_tile_t *t, uint32_t i, const uint8_t **s, uint32_t *len)
+{
+    amv_tile_t c = *t;
+    c.p = t->names;
+    for (uint32_t k = 0; k <= i; k++) {
+        uint32_t l;
+        if (!varint(&c, &l) || (size_t)(c.end - c.p) < l) return false;
+        if (k == i) { *s = c.p; *len = l; return true; }
+        c.p += l;
+    }
+    return false;
+}
+
+bool amv_next(amv_tile_t *t, amv_feature_t *f, int16_t *xy, uint32_t max)
+{
+    if (t->bad || !t->left) return false;
+    if (t->end - t->p < 2) { t->bad = true; return false; }
+    memset(f, 0, sizeof(*f));
+    f->kind = *t->p++;
+    uint8_t flags = *t->p++;
+    f->area = flags & 2;
+    if (flags & 1) {
+        uint32_t ni;
+        if (!varint(t, &ni) || ni >= t->n_names || !amv_name(t, ni, &f->name, &f->name_len)) { t->bad = true; return false; }
+        f->named = true;
+    }
+    if (!varint(t, &f->n)) return false;
+    int32_t x = 0, y = 0;
+    for (uint32_t i = 0; i < f->n; i++) {
+        uint32_t dx, dy;
+        if (!varint(t, &dx) || !varint(t, &dy)) return false;
+        x += unzig(dx);
+        y += unzig(dy);
+        if (i < max) {
+            xy[2 * i] = (int16_t)(x < -32768 ? -32768 : x > 32767 ? 32767 : x);
+            xy[2 * i + 1] = (int16_t)(y < -32768 ? -32768 : y > 32767 ? 32767 : y);
+        }
+    }
+    t->left--;
+    return true;
+}
+
+/* ---------------- map catalog ---------------- */
+
+int catalog_parse(char *t, map_entry_t *out, int max)
+{
+    int n = 0;
+    while (t && *t && n < max) {
+        char *nl = strchr(t, '\n');
+        if (nl) *nl = 0;
+        char *cr = strchr(t, '\r');
+        if (cr) *cr = 0;
+        if (*t && *t != '#') {
+            char *f[6];
+            int k = 0;
+            char *p = t;
+            for (; k < 6 && p; k++) {
+                f[k] = p;
+                char *bar = strchr(p, '|');
+                if (bar) *bar = 0;
+                p = bar ? bar + 1 : NULL;
+            }
+            if (k == 6 && *f[0] && *f[1] && *f[2] && *f[3]) {
+                out[n] = (map_entry_t){f[0], f[1], f[2], f[3], strtoull(f[4], NULL, 10), (uint32_t)strtoul(f[5], NULL, 10)};
+                n++;
+            }
+        }
+        t = nl ? nl + 1 : NULL;
+    }
+    return n;
+}
+
+bool text_match(const char *hay, const char *needle)
+{
+    if (!needle || !*needle) return true;
+    if (!hay) return false;
+    size_t nl = strlen(needle);
+    for (const char *h = hay; *h; h++) {
+        size_t i = 0;
+        while (i < nl && h[i] && tolower((unsigned char)h[i]) == tolower((unsigned char)needle[i])) i++;
+        if (i == nl) return true;
+    }
+    return false;
+}
+
+void fmt_bytes(uint64_t n, char *b, size_t len)
+{
+    if (n >= 1000000000ULL) snprintf(b, len, "%.1f GB", n / 1e9);
+    else if (n >= 1000000ULL) snprintf(b, len, "%u MB", (unsigned)((n + 500000) / 1000000));
+    else snprintf(b, len, "%u KB", (unsigned)((n + 999) / 1000));
+}
+
 /* ---------------- dice ---------------- */
 
 dice_spec_t dice_clamp(dice_spec_t s)

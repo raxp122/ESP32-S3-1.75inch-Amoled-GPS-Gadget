@@ -223,6 +223,7 @@ bool media_decode(const uint8_t *j, int len, uint16_t *out, int w, int h)
 void packs_path(const char *name, const char *file, char *out, int n) { snprintf(out, n, "obj/packs/%s/%s", name, file); }
 bool packs_ready(const char *name, const char *version) { return sim_packs; }
 void packs_install(const char *name, const char *version) { sim_job = PACKJ_RUNNING; }
+void packs_fetch(const char *url, const char *path) { sim_job = PACKJ_DONE; }   // the catalog is already there
 pack_job_t packs_job(void) { return sim_job; }
 int packs_progress(void) { return 42; }
 const char *packs_error(void) { return ""; }
@@ -233,6 +234,7 @@ int sim_gps;
 void gps_start(void) {}
 void gps_stop(void) {}
 gps_state_t gps_state(void) { return sim_gps ? GPS_RUNNING : GPS_STARTING; }
+heading_quality_t gps_heading_quality(void) { return sim_gps >= 3 ? HEADING_GOOD : sim_gps == 2 ? HEADING_UNKNOWN : HEADING_UNKNOWN; }
 void gps_get(gps_info_t *g, float *heading)
 {
     memset(g, 0, sizeof(*g));
@@ -243,5 +245,5 @@ void gps_get(gps_info_t *g, float *heading)
     g->fix = true; g->lat = 45.4642; g->lon = 9.19; g->alt_m = 122; g->hdop = 0.9f;
     g->speed_kmh = 4.8f; g->course = 45; g->course_ok = true; g->sats_used = 8;
     g->time_ok = true; g->hh = 10; g->mm = 15; g->ss = 30;
-    *heading = 45;
+    *heading = sim_gps >= 3 ? 45 : -1;
 }

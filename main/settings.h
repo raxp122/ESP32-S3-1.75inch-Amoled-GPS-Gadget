@@ -57,6 +57,8 @@ typedef struct {
     uint8_t  battery_off_pct;   // power off below this charge (0 = never; the PMU still cuts at 3.2 V)
     uint8_t  tarot_reversed;    // cards may come out reversed
     uint8_t  tarot_three;       // draw three cards (past, present, future) instead of one
+    uint8_t  map_north_up;      // the map keeps north at the top (else the walking direction)
+    uint8_t  map_zoom4;         // map zoom x 4
 } settings_t;
 
 extern settings_t g_set;

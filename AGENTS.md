@@ -21,7 +21,8 @@ video caricati dal telefono.
   configurazione Wi-Fi). La conversione (ritaglio, GIF, video → AMJ) la fa il browser.
 - `main/wifi_mgr.*`, `main/ota.*`: Wi-Fi, hotspot con DNS captive, NTP; aggiornamenti dalle release.
 - `main/gps.*`: GPS LC76G della -G (I2C 0x50/0x54) e direzione dal giroscopio, accesi solo mentre
-  un'app li chiede (Mappa). `tools/maps/make_map.py`: tasselli della mappa da OpenStreetMap, sul PC.
+  un'app li chiede (Mappa). `main/vmap.*`: disegna le mappe vettoriali `.amv` (formato in `core.h`);
+  `tools/maps/`: convertitore da OpenStreetMap e aree costruite dalla CI (`maps.yml`, release `maps`).
 - `main/i18n.*`: testi in italiano e inglese.
 - `tools/sim/`: simulatore (il vero codice dell'interfaccia con hardware finto). `sh tools/sim/run.sh`
   scrive in `tools/sim/out/` le schermate e `layout-report.md` (testi fuori dal cerchio). Le modifiche

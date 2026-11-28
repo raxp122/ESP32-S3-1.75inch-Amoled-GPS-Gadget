@@ -182,28 +182,38 @@ app opens it offers to download them (about 3 MB, Wi-Fi needed).
 
 ## Map (GPS, -G board)
 
-The position from the GPS on offline maps in the same dark neon style, north up. The GPS and
-the gyroscope are on only while the app is open.
+The GPS position on offline **vector maps** drawn by the pendant itself: any zoom, street names,
+the map turned so the walking direction is at the top (or north: long press), black background
+and thin lit lines so the AMOLED stays mostly off. The GPS and the gyroscope are on only while
+the app is open; the battery is shown at the top.
 
+- **Bezel**: zoom, clockwise closer, anticlockwise farther. **Tap**: details (coordinates, speed,
+  direction and whether it is calibrated, satellites, accuracy, altitude, UTC time, GPS
+  messages). **Long press**: north up / direction up. **BOOT** leaves.
 - **Direction without a compass**: the board has no magnetometer. While walking the GPS course
-  gives the direction (an arrow appears after a few steps); in between, the gyroscope's turn
+  gives the direction (the arrow appears after a few steps); in between, the gyroscope's turn
   rate around the vertical (taken from gravity, so it works hanging or flat) keeps it. Every
-  GPS course also corrects the gyroscope drift, and standing still the drift is learned from
-  the gyroscope alone; the first clear turns check which way the gyroscope turns.
-- **Bezel**: zoom. **Tap**: details (coordinates, speed, direction, satellites, accuracy,
-  altitude, UTC time, how many GPS messages arrived). **BOOT** leaves.
+  GPS course while walking straight corrects the gyroscope drift, standing still the drift is
+  learned from the gyroscope alone, and the first clear turns check which way it turns. The
+  arrow is in the accent colour when the direction is calibrated, grey when it has drifted
+  (no GPS course for a minute): a line at the bottom then asks to walk a few steps with the
+  screen facing forward.
 - Without a valid clock (no Wi-Fi yet) the GPS time sets it, and the RTC.
 
-**Maps** are made on a computer from OpenStreetMap data (the pendant has no internet out there):
+**Maps**: Settings › **Maps** › Download maps: continent, country, area (each list has a search
+with the keyboard), with the size of each map and the free space on the microSD; a tap on the
+area page downloads it into `/amulet/maps`. Installed maps are listed with their size (a
+confirmed tap deletes one). The maps come from OpenStreetMap (Geofabrik extracts, updated every
+month): `.github/workflows/maps.yml` builds those of `tools/maps/regions.txt` into the release
+`maps` (a pre-release, never taken for a firmware update), with `catalog.txt`. A map of any
+other area can be made on a computer and copied into `/amulet/maps`:
 
 ```bash
-python3 tools/maps/make_map.py --center 45.4642,9.19 --radius 5 --out ./sd
+pip install osmium shapely
+python3 tools/maps/make_vector.py area.osm.pbf area.amv
 ```
 
-then copy `sd/amulet` onto the microSD (`/amulet/maps/<z>/<x>/<y>.jpg`, 256 px tiles, plus
-`info.txt`). A 5 km radius at zoom 12-16 is about 400 tiles, 5-10 MB; a 20 km radius up to
-zoom 15 about 2000 tiles, 20-40 MB. Map data © OpenStreetMap contributors (ODbL), credited on
-the map.
+Format (`.amv`): `main/core.h`. Map data © OpenStreetMap contributors (ODbL), credited on the map.
 
 ## App files on the microSD (asset packs)
 

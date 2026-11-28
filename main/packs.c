@@ -171,19 +171,76 @@ static void install(void)
     job = PACKJ_DONE;
 }
 
+static char fetch_url[200], fetch_path[128];
+static bool fetching;
+
+static void fetch(void)
+{
+    if (!sd_ok()) { fail(T(S_NO_SD)); return; }
+    if (wifi_mgr_state() != WIFI_CONNECTED) { fail(T(S_ERR_NO_INTERNET)); return; }
+    int64_t total = 0;
+    esp_http_client_handle_t h = NULL;
+    for (int attempt = 0; attempt < 3 && !h; attempt++) {
+        if (attempt) vTaskDelay(pdMS_TO_TICKS(2000));
+        h = open_url(fetch_url, &total);
+    }
+    if (!h) { fail(T(S_ERR_DOWNLOAD)); return; }
+    char part[140];
+    snprintf(part, sizeof(part), "%s.part", fetch_path);
+    char dir[128];
+    strlcpy(dir, fetch_path, sizeof(dir));
+    make_dirs(dir);
+    FILE *f = fopen(part, "wb");
+    uint8_t *buf = heap_caps_malloc(16384, MALLOC_CAP_SPIRAM);
+    bool ok = f && buf;
+    int64_t got = 0;
+    while (ok) {
+        int n = esp_http_client_read(h, (char *)buf, 16384);
+        if (n < 0) { ok = false; break; }
+        if (n == 0) break;
+        ok = fwrite(buf, 1, n, f) == (size_t)n;
+        got += n;
+        if (total > 0) progress = (int)(got * 100 / total);
+    }
+    if (f && fclose(f)) ok = false;
+    heap_caps_free(buf);
+    esp_http_client_close(h);
+    esp_http_client_cleanup(h);
+    if (ok && total > 0 && got != total) ok = false;   // cut short
+    if (!ok || !got) { remove(part); fail(T(S_ERR_DOWNLOAD)); return; }
+    remove(fetch_path);
+    if (rename(part, fetch_path)) { remove(part); fail(T(S_ERR_DOWNLOAD)); return; }
+    progress = 100;
+    job = PACKJ_DONE;
+}
+
 static void task(void *arg)
 {
     power_hold(true);
     power_boost_begin();
-    install();
+    if (fetching) fetch(); else install();
     power_boost_end();
     power_hold(false);
     vTaskDelete(NULL);
 }
 
+void packs_fetch(const char *url, const char *path)
+{
+    if (job == PACKJ_RUNNING) return;
+    strlcpy(fetch_url, url, sizeof(fetch_url));
+    strlcpy(fetch_path, path, sizeof(fetch_path));
+    strlcpy(job_name, "fetch", sizeof(job_name));
+    fetching = true;
+    progress = 0;
+    err[0] = 0;
+    job = PACKJ_RUNNING;
+    if (xTaskCreatePinnedToCore(task, "packs", 8192, NULL, 3, NULL, 0) != pdPASS) fail(T(S_ERR_MEMORY));
+}
+
 void packs_install(const char *name, const char *version)
 {
     if (job == PACKJ_RUNNING) return;
+    fetching = false;
     strlcpy(job_name, name, sizeof(job_name));
     strlcpy(job_ver, version, sizeof(job_ver));
     progress = 0;
