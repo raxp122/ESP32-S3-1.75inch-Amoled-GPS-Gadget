@@ -11,8 +11,9 @@ What AmuletOS may get next. Nothing here is promised; the order is decided one a
   when the days pass the end of a month the months ring clicks on too (and the years ring at
   the end of the year). A swipe changes the active ring: days, months, years, days again. The
   date is in the middle; a tap opens the day page. Mockups in `docs/mockups/calendar_4*.png`.
-- **Map**: GPS position on offline neon maps (tiles made on a computer from OpenStreetMap),
-  heading from GPS course + gyroscope. Next: saved places, a track of the walk.
+- **Map**: GPS position on vector maps drawn on the pendant (OpenStreetMap, areas downloaded from
+  Settings › Maps), heading from GPS course + gyroscope. Next: saved places, a track of the walk,
+  more areas in `tools/maps/regions.txt`.
 - **Tarot**: 78 neon cards on the microSD (asset pack), one card or three, meanings. Ideas for
   later: other oracles (I Ching, runes, Lenormand), a card of the day.
 

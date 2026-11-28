@@ -267,6 +267,7 @@ static const menu_item_t top_items[] = {
     {IC_DOWNLOAD, S_SET_UPDATES, NULL, v_ver, NULL, NULL, &scr_menu, &ota_menu},
     {IC_LANG, S_LANGUAGE, NULL, v_lang, NULL, a_lang},
     {IC_GLOBE, S_TIMEZONE, NULL, v_tz, NULL, a_tz},
+    {IC_PIN, S_SET_MAPS, NULL, NULL, NULL, NULL, &scr_maps},
     {IC_CHIP, S_SET_SYSTEM, NULL, NULL, NULL, NULL, &scr_menu, &sys_menu},
 };
 static menu_t top_menu = {S_APP_SETTINGS, top_items, sizeof(top_items) / sizeof(top_items[0]), 0};

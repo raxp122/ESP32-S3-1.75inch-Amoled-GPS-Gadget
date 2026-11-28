@@ -178,7 +178,7 @@ extern const screen_t scr_home, scr_gallery, scr_pendant, scr_upload, scr_clock,
                       scr_keyboard, scr_dice, scr_dice_favs, scr_dice_hist, scr_dice_stats,
                       scr_calendar, scr_calendar_day, scr_battery_off,
                       scr_tarot, scr_tarot_meaning, scr_tarot_reading,
-                      scr_map, scr_gps_info;
+                      scr_map, scr_gps_info, scr_maps, scr_maps_browse, scr_maps_get;
 void settings_open_battery(void);   // Settings › Battery, on the power-off threshold
 
 // the launcher's apps (for the shortcut setting)

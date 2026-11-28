@@ -324,17 +324,40 @@ int main(int argc, char **argv)
     sim_gps = 1;
     open_app(A_MAP);
     shot("52_map_searching");
-    sim_gps = 2;
+    sim_gps = 2;                       // a fix, direction not known yet: north up, "walk"
     run(600);
     shot("53_map");
-    ev(EV_DIAL_CW, 400, 200);
-    run(300);
-    shot("54_map_zoom16");
+    sim_gps = 3;                       // walking north-east: the map turns, street names
+    for (int i = 0; i < 4; i++) ev(EV_DIAL_CW, 400, 200);
+    run(1600);
+    shot("54_map_walking");
+    for (int i = 0; i < 16; i++) ev(EV_DIAL_CCW, 400, 200);   // far out: the overview level
+    run(1600);
+    shot("54b_map_far");
+    for (int i = 0; i < 12; i++) ev(EV_DIAL_CW, 400, 200);
     ev(EV_TAP, SCR_C, SCR_C);
     shot("55_map_details");
     ev(EV_BOOT_CLICK, 0, 0);
     ev(EV_BOOT_CLICK, 0, 0);
     sim_gps = 0;
+
+    // Settings › Maps: installed maps, then continent > country > area and one area
+    ui_push(&scr_maps, NULL);
+    run(300);
+    shot("56_maps_settings");
+    ev(EV_TAP, SCR_C, SCR_C);          // download maps: the continents
+    run(500);
+    ev(EV_DIAL_CW, 400, 200); ev(EV_DIAL_CW, 400, 200);
+    shot("57_maps_continents");
+    ev(EV_TAP, SCR_C, SCR_C);          // Europe: the countries
+    ev(EV_DIAL_CW, 400, 200); ev(EV_DIAL_CW, 400, 200);
+    ev(EV_TAP, SCR_C, SCR_C);          // Italy: the areas
+    ev(EV_DIAL_CW, 400, 200); ev(EV_DIAL_CW, 400, 200);
+    shot("58_maps_areas");
+    ev(EV_TAP, SCR_C, SCR_C);          // Centro
+    run(300);
+    shot("59_maps_area");
+    for (int i = 0; i < 5; i++) ev(EV_BOOT_CLICK, 0, 0);
 
     // battery under the power-off threshold: the 30 s warning
     g_set.battery_off_pct = 20;

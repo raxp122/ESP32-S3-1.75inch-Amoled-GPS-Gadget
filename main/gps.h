@@ -13,5 +13,13 @@ typedef enum { GPS_OFF, GPS_STARTING, GPS_RUNNING, GPS_ABSENT } gps_state_t;
 void        gps_start(void);
 void        gps_stop(void);
 gps_state_t gps_state(void);
+// how far the direction can be trusted
+typedef enum { HEADING_UNKNOWN, HEADING_STALE, HEADING_GOOD } heading_quality_t;
+#define HEADING_STALE_S 60   // no GPS course for this long while turning: walk again to recalibrate
+
 // a copy of the latest data; heading < 0 while the direction is not known yet
 void        gps_get(gps_info_t *info, float *heading);
+heading_quality_t gps_heading_quality(void);
+// how the reads of the module go: reads, empty ones (nothing waiting), I2C errors, the last
+// failed step (see board_gps_read)
+void        gps_stats(uint32_t *reads, uint32_t *empty, uint32_t *errors, int *last);

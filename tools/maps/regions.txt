@@ -1,0 +1,10 @@
+# The maps built by .github/workflows/maps.yml (monthly, or by hand from the Actions tab) and
+# offered in Settings › Maps. One area per line:  Continent|Country|Area|Geofabrik path
+# (the path of the .osm.pbf on https://download.geofabrik.de without "-latest.osm.pbf").
+# Each area takes some minutes to build; a big country is better split in its Geofabrik parts.
+Europe|Italy|Centro|europe/italy/centro
+Europe|Italy|Isole|europe/italy/isole
+Europe|Italy|Nord-Est|europe/italy/nord-est
+Europe|Italy|Nord-Ovest|europe/italy/nord-ovest
+Europe|Italy|Sud|europe/italy/sud
+Europe|Malta|Malta|europe/malta

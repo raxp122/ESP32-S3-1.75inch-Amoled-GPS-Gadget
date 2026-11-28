@@ -26,17 +26,19 @@ static esp_err_t reg_read(i2c_master_dev_handle_t d, uint8_t reg, uint8_t *buf, 
     return i2c_master_transmit_receive(d, &reg, 1, buf, n, 50);
 }
 
-static i2c_master_dev_handle_t add_dev(uint8_t addr)
+static i2c_master_dev_handle_t add_dev_hz(uint8_t addr, uint32_t hz)
 {
     i2c_device_config_t cfg = {
         .dev_addr_length = I2C_ADDR_BIT_LEN_7,
         .device_address = addr,
-        .scl_speed_hz = 300000,
+        .scl_speed_hz = hz,
     };
     i2c_master_dev_handle_t h = NULL;
     ESP_ERROR_CHECK(i2c_master_bus_add_device(bus, &cfg, &h));
     return h;
 }
+
+static i2c_master_dev_handle_t add_dev(uint8_t addr) { return add_dev_hz(addr, 300000); }
 
 // A chip left half-way through a transfer by a software reset can hold SDA low forever:
 // up to 9 clock pulses let it finish the byte, then a STOP frees the bus.
@@ -102,10 +104,16 @@ static void tca_init(void)
 
 void board_gps_enable(bool on)
 {
-    uint8_t out = 0xFF;
-    if (reg_read(dev_tca, 0x01, &out, 1) != ESP_OK) return;
-    out = on ? out | (1 << EXIO_GPS_RST) : out & ~(1 << EXIO_GPS_RST);
-    reg_write(dev_tca, 0x01, out);
+    // on: the pin back to an input, as after power-up (Waveshare's own GPS example never drives
+    // it); off: held low. Whatever the pin's polarity, "on" is the state the module runs in.
+    uint8_t out = 0xFF, cfg = 0xFF;
+    if (reg_read(dev_tca, 0x01, &out, 1) != ESP_OK || reg_read(dev_tca, 0x03, &cfg, 1) != ESP_OK) return;
+    if (on) {
+        reg_write(dev_tca, 0x03, cfg | (1 << EXIO_GPS_RST));
+    } else {
+        reg_write(dev_tca, 0x01, out & ~(1 << EXIO_GPS_RST));
+        reg_write(dev_tca, 0x03, cfg & ~(1 << EXIO_GPS_RST));
+    }
 }
 
 /* ---------------- IMU ---------------- */
@@ -140,8 +148,9 @@ void board_init(void)
     dev_rtc = add_dev(ADDR_RTC);
     dev_imu = add_dev(ADDR_IMU);
     dev_touch = add_dev(ADDR_TOUCH);
-    dev_gps_w = add_dev(0x50);   // -G: the LC76G answers on two addresses (commands / data)
-    dev_gps_r = add_dev(0x54);
+    // -G: the LC76G answers on two addresses (commands / data), at 100 kHz like Waveshare's example
+    dev_gps_w = add_dev_hz(0x50, 100000);
+    dev_gps_r = add_dev_hz(0x54, 100000);
     axp_init();
     tca_init();
 
@@ -285,24 +294,24 @@ bool board_imu_read(vec3_t *a, vec3_t *g)
 bool board_gps_probe(void)
 {
     uint8_t ask[8] = {0x08, 0x00, 0x51, 0xAA, 0x04, 0x00, 0x00, 0x00};
-    return i2c_master_transmit(dev_gps_w, ask, sizeof(ask), 50) == ESP_OK;
+    return i2c_master_transmit(dev_gps_w, ask, sizeof(ask), 1000) == ESP_OK;
 }
 
 int board_gps_read(char *buf, int max)
 {
     // ask how many bytes are waiting, then ask for them: the module needs ~100 ms each time
     uint8_t ask[8] = {0x08, 0x00, 0x51, 0xAA, 0x04, 0x00, 0x00, 0x00};
-    if (i2c_master_transmit(dev_gps_w, ask, sizeof(ask), 50) != ESP_OK) return -1;
+    if (i2c_master_transmit(dev_gps_w, ask, sizeof(ask), 1000) != ESP_OK) return -1;
     vTaskDelay(pdMS_TO_TICKS(100));
     uint8_t b[4] = {0};
-    if (i2c_master_receive(dev_gps_r, b, 4, 50) != ESP_OK) return -1;
+    if (i2c_master_receive(dev_gps_r, b, 4, 1000) != ESP_OK) return -2;
     uint32_t n = b[0] | b[1] << 8 | b[2] << 16 | (uint32_t)b[3] << 24;
     if (n == 0 || n > 65536) return 0;
     if (n > (uint32_t)max) n = max;
     uint8_t req[8] = {0x00, 0x20, 0x51, 0xAA, (uint8_t)n, (uint8_t)(n >> 8), (uint8_t)(n >> 16), (uint8_t)(n >> 24)};
-    if (i2c_master_transmit(dev_gps_w, req, sizeof(req), 50) != ESP_OK) return -1;
+    if (i2c_master_transmit(dev_gps_w, req, sizeof(req), 1000) != ESP_OK) return -3;
     vTaskDelay(pdMS_TO_TICKS(100));
-    if (i2c_master_receive(dev_gps_r, (uint8_t *)buf, n, 500) != ESP_OK) return -1;
+    if (i2c_master_receive(dev_gps_r, (uint8_t *)buf, n, 2000) != ESP_OK) return -4;
     return (int)n;
 }
 

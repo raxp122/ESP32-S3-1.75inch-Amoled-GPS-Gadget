@@ -23,6 +23,19 @@ static SemaphoreHandle_t mtx;
 static nmea_t parser;
 static heading_t head;
 static char text[NMEA_MAX];
+static volatile int64_t last_course_us;
+static volatile uint32_t n_reads, n_empty, n_err, last_err;   // diagnostics for the details page
+
+void gps_stats(uint32_t *reads, uint32_t *empty, uint32_t *errors, int *last)
+{
+    *reads = n_reads; *empty = n_empty; *errors = n_err; *last = -(int)last_err;
+}   // the last GPS course that corrected the heading
+
+heading_quality_t gps_heading_quality(void)
+{
+    if (!head.known) return HEADING_UNKNOWN;
+    return esp_timer_get_time() - last_course_us > HEADING_STALE_S * 1000000LL ? HEADING_STALE : HEADING_GOOD;
+}
 
 gps_state_t gps_state(void) { return state; }
 
@@ -86,11 +99,17 @@ static void task(void *arg)
         if (found && now - last_nmea > 1000000) {
             last_nmea = now;
             int n = board_gps_read(text, sizeof(text));   // ~200 ms, the gyroscope waits meanwhile
+            n_reads++;
+            if (n == 0) n_empty++;
+            if (n < 0) { n_err++; last_err = (uint32_t)-n; ESP_LOGW(TAG, "I2C step %d failed", -n); }
             if (n > 0) {
                 xSemaphoreTake(mtx, portMAX_DELAY);
                 nmea_feed(&parser, text, n);
                 gps_info_t gi = parser.info;
-                if (gi.sentences != seen && gi.fix && gi.course_ok) heading_course(&head, gi.course, gi.speed_kmh);
+                if (gi.sentences != seen && gi.fix && gi.course_ok && gi.speed_kmh >= HEADING_MIN_KMH) {
+                    heading_course(&head, gi.course, gi.speed_kmh);
+                    last_course_us = esp_timer_get_time();
+                }
                 seen = gi.sentences;
                 xSemaphoreGive(mtx);
                 set_clock(&gi);
@@ -111,6 +130,7 @@ void gps_start(void)
     if (!mtx) mtx = xSemaphoreCreateMutex();
     if (want) return;
     while (state != GPS_OFF) vTaskDelay(pdMS_TO_TICKS(20));   // a previous stop still finishing
+    n_reads = n_empty = n_err = last_err = 0;
     xSemaphoreTake(mtx, portMAX_DELAY);
     nmea_init(&parser);
     heading_init(&head);

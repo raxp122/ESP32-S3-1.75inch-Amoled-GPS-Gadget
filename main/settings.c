@@ -48,7 +48,8 @@ static void defaults(settings_t *s)
     s->disp_int_img_s = 60;
     s->disp_int_anim_s = 20;
     s->battery_off_pct = 3;
-    s->tarot_reversed = 1;
+    s->tarot_reversed = 1;   // no longer used (see settings.h)
+    s->map_zoom4 = 64;
 }
 
 void settings_load(void)
@@ -84,6 +85,7 @@ void settings_load(void)
     if (g_set.disp_int_img_s < 3) g_set.disp_int_img_s = 60;
     if (g_set.disp_int_anim_s < 3) g_set.disp_int_anim_s = 20;
     if (g_set.battery_off_pct > 50) g_set.battery_off_pct = 3;
+    if (g_set.map_zoom4 < 24 || g_set.map_zoom4 > 76) g_set.map_zoom4 = 64;
     g_set.dice = dice_clamp(g_set.dice);
     if (g_set.battery_mah < 100 || g_set.battery_mah > 5000) g_set.battery_mah = 500;
 }
@@ -93,7 +95,7 @@ void settings_save(void)
     nvs_handle_t h;
     dirty = false;
     if (nvs_open("amulet", NVS_READWRITE, &h) != ESP_OK) return;
-    nvs_set_blob(h, "set", &g_set, sizeof(g_set));
+    nvs_set_blob(h, "set", &g_set, SETTINGS_LEN);
     nvs_commit(h);
     nvs_close(h);
 }

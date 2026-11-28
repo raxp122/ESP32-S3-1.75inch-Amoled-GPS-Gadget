@@ -190,7 +190,7 @@ static void draw_cards(void)
             again = false;
             for (int j = 0; j < k; j++) again |= drawn[j].card == drawn[k].card;
         } while (again);
-        drawn[k].rev = g_set.tarot_reversed && (esp_random() & 1);
+        drawn[k].rev = !g_set.tarot_no_reversed && (esp_random() & 1);
     }
     input_mark_activity();
     if (n == 1) { from_spread = false; show_card(0); return; }
@@ -330,9 +330,9 @@ static bool event(ev_t e, int x, int y)
             return true;
         }
         if (e == EV_LONG_PRESS) {
-            g_set.tarot_reversed = !g_set.tarot_reversed;
+            g_set.tarot_no_reversed = !g_set.tarot_no_reversed;
             settings_mark();
-            ui_toast(T(g_set.tarot_reversed ? S_TAROT_REV_ON : S_TAROT_REV_OFF));
+            ui_toast(T(g_set.tarot_no_reversed ? S_TAROT_REV_OFF : S_TAROT_REV_ON));
             return true;
         }
         return false;

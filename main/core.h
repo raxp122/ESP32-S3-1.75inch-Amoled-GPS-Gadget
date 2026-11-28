@@ -170,6 +170,71 @@ void  heading_still(heading_t *h, float rate_dps, float dt);   // not moving: le
 void   map_project(double lat, double lon, int z, double *px, double *py);   // global pixels
 double geo_distance_m(double lat1, double lon1, double lat2, double lon2);
 
+/* ---- vector maps ----
+ * One .amv file per area (tools/maps/make_vector.py, from OpenStreetMap), little-endian:
+ *   0   "AMV1"
+ *   4   u32 tile count
+ *   8   i32 south, west, north, east (degrees x 1e6)
+ *   24  u32 data date (YYYYMMDD)
+ *   28  u32 reserved
+ *   32  index: count x { u8 level, u8 0, u16 0, u32 x, u32 y, u32 offset, u32 size },
+ *       sorted by level, x, y (level = the Web Mercator zoom of the tile: 8, 11 or 14)
+ *   ... tile blobs
+ * A tile blob:
+ *   varint name count, then each name: varint length, UTF-8 bytes
+ *   varint feature count, then each feature:
+ *     u8 kind (AMV_*), u8 flags (bit 0: has a name, bit 1: closed area)
+ *     [varint name index]
+ *     varint point count, then points as zigzag varint deltas from (0, 0), in 1/4096 of the
+ *     tile (lines are clipped a little outside the tile, so values can be slightly < 0 or > 4096)
+ */
+enum { AMV_MOTORWAY = 0, AMV_PRIMARY, AMV_SECONDARY, AMV_TERTIARY, AMV_STREET, AMV_SERVICE, AMV_PATH,
+       AMV_RAIL, AMV_RIVER, AMV_STREAM, AMV_WATER, AMV_GREEN, AMV_BUILDING, AMV_KINDS };
+#define AMV_HEADER 32
+#define AMV_ENTRY  20
+#define AMV_UNITS  4096
+
+typedef struct { uint8_t level; uint32_t x, y, offset, size; } amv_entry_t;
+typedef struct { uint32_t count, date; int32_t s, w, n, e; } amv_header_t;
+
+bool amv_parse_header(const uint8_t *b, size_t len, uint32_t file_size, amv_header_t *out);
+// entry i of an index already in memory (index = file bytes from AMV_HEADER)
+void amv_entry(const uint8_t *index, uint32_t i, amv_entry_t *out);
+// binary search: the entry of tile (level, x, y), -1 if the file does not have it
+int  amv_find(const uint8_t *index, uint32_t count, int level, uint32_t x, uint32_t y);
+
+typedef struct {
+    const uint8_t *p, *end;
+    const uint8_t *names;      // start of the name table
+    uint32_t n_names, left;    // names, features still to read
+    bool bad;
+} amv_tile_t;
+
+typedef struct {
+    uint8_t kind;
+    bool area, named;
+    const uint8_t *name;       // UTF-8, not 0-terminated
+    uint32_t name_len;
+    uint32_t n;                // points (only the first `max` are stored)
+} amv_feature_t;
+
+bool amv_tile_open(amv_tile_t *t, const uint8_t *blob, size_t len);
+// next feature: its points go into xy[2 * i], xy[2 * i + 1] (max points); false at the end or
+// on a damaged blob (t->bad)
+bool amv_next(amv_tile_t *t, amv_feature_t *f, int16_t *xy, uint32_t max);
+
+/* ---- map catalog ----
+ * catalog.txt of the "maps" release (tools/maps/build_catalog.py), one map per line:
+ *   continent|country|area|file|bytes|date        ('#' starts a comment)
+ * parsed in place (the text is cut into strings). */
+typedef struct { char *continent, *country, *area, *file; uint64_t bytes; uint32_t date; } map_entry_t;
+
+int  catalog_parse(char *text, map_entry_t *out, int max);
+// case-insensitive substring (ASCII letters; anything else compared as is); "" matches all
+bool text_match(const char *hay, const char *needle);
+// "312 MB", "1.4 GB", "850 KB"
+void fmt_bytes(uint64_t n, char *buf, size_t len);
+
 /* ---- dice ----
  * A roll: count dice with `sides` faces, plus a modifier. Advantage / disadvantage roll every
  * die twice and keep the higher / lower one (for 1d20 it is the D&D rule). drop_lowest drops
