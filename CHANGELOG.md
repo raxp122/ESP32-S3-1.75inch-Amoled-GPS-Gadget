@@ -5,6 +5,9 @@ number of the published release (`0.1.<build>`).
 
 ## Next
 
+- GPS: reading the answer of the LC76G failed every time (step 2 on the details page): it
+  stretches the I2C clock longer than the driver's default 2 ms. Up to ~100 ms is allowed now
+  for the GPS, and the length read is tried twice.
 - GPS: no data came from the LC76G. Now like Waveshare's own example (examples/arduino/
   09_LC76G_I2C): the module's EXIO7 line is left as after power-up while the GPS is on (it was
   driven with a guessed polarity), 100 kHz on the bus and long timeouts. The details page shows
