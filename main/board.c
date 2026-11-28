@@ -300,24 +300,41 @@ bool board_gps_probe(void)
     return i2c_master_transmit(dev_gps_w, ask, sizeof(ask), 1000) == ESP_OK;
 }
 
+static esp_err_t gps_err;   // the last I2C error of the GPS (diagnostics)
+
+int board_gps_last_error(void) { return gps_err; }
+
+// the module may refuse (NACK) while it is busy: try again a few times, as Quectel suggests
+static bool gps_rx(uint8_t *b, size_t n, int tries, int timeout_ms)
+{
+    for (int i = 0; i < tries; i++) {
+        if (i) vTaskDelay(pdMS_TO_TICKS(30));
+        gps_err = i2c_master_receive(dev_gps_r, b, n, timeout_ms);
+        if (gps_err == ESP_OK) return true;
+    }
+    return false;
+}
+
 int board_gps_read(char *buf, int max)
 {
     // ask how many bytes are waiting, then ask for them: the module needs ~100 ms each time
     uint8_t ask[8] = {0x08, 0x00, 0x51, 0xAA, 0x04, 0x00, 0x00, 0x00};
-    if (i2c_master_transmit(dev_gps_w, ask, sizeof(ask), 1000) != ESP_OK) return -1;
+    if ((gps_err = i2c_master_transmit(dev_gps_w, ask, sizeof(ask), 1000)) != ESP_OK) return -1;
     vTaskDelay(pdMS_TO_TICKS(100));
     uint8_t b[4] = {0};
-    if (i2c_master_receive(dev_gps_r, b, 4, 1000) != ESP_OK) {
-        vTaskDelay(pdMS_TO_TICKS(50));   // once more, a little later
-        if (i2c_master_receive(dev_gps_r, b, 4, 1000) != ESP_OK) return -2;
+    if (!gps_rx(b, 4, 5, 1000)) {
+        // from the start once more
+        if ((gps_err = i2c_master_transmit(dev_gps_w, ask, sizeof(ask), 1000)) != ESP_OK) return -1;
+        vTaskDelay(pdMS_TO_TICKS(150));
+        if (!gps_rx(b, 4, 5, 1000)) return -2;
     }
     uint32_t n = b[0] | b[1] << 8 | b[2] << 16 | (uint32_t)b[3] << 24;
     if (n == 0 || n > 65536) return 0;
     if (n > (uint32_t)max) n = max;
     uint8_t req[8] = {0x00, 0x20, 0x51, 0xAA, (uint8_t)n, (uint8_t)(n >> 8), (uint8_t)(n >> 16), (uint8_t)(n >> 24)};
-    if (i2c_master_transmit(dev_gps_w, req, sizeof(req), 1000) != ESP_OK) return -3;
+    if ((gps_err = i2c_master_transmit(dev_gps_w, req, sizeof(req), 1000)) != ESP_OK) return -3;
     vTaskDelay(pdMS_TO_TICKS(100));
-    if (i2c_master_receive(dev_gps_r, (uint8_t *)buf, n, 2000) != ESP_OK) return -4;
+    if (!gps_rx((uint8_t *)buf, n, 3, 2000)) return -4;
     return (int)n;
 }
 

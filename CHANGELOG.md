@@ -5,6 +5,9 @@ number of the published release (`0.1.<build>`).
 
 ## Next
 
+- GPS: the length read is tried up to five times (then the whole exchange once more), as the
+  module refuses while busy; the details page says how the last read failed (t = timeout,
+  n = refused).
 - GPS: reading the answer of the LC76G failed every time (step 2 on the details page): it
   stretches the I2C clock longer than the driver's default 2 ms. Up to ~100 ms is allowed now
   for the GPS, and the length read is tried twice.
