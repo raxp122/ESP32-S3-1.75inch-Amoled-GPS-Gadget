@@ -5,6 +5,10 @@ number of the published release (`0.1.<build>`).
 
 ## Next
 
+- GPS: no data came from the LC76G. Now like Waveshare's own example (examples/arduino/
+  09_LC76G_I2C): the module's EXIO7 line is left as after power-up while the GPS is on (it was
+  driven with a guessed polarity), 100 kHz on the bus and long timeouts. The details page shows
+  the link (reads, empty reads, I2C errors and the failing step) to tell where it stops.
 - Settings: the blob is saved without the struct's trailing padding (`SETTINGS_LEN`): a field
   added at the end could read an old padding byte as 0. That is what switched reversed tarot
   cards off after the update; they use a new field now (`tarot_no_reversed`, 0 = reversed on).

@@ -260,6 +260,14 @@ static void v_utc(char *b, int n)
     else snprintf(b, n, "-");
 }
 static void v_msgs(char *b, int n) { refresh(); snprintf(b, n, "%u  (%u %s)", (unsigned)gi.sentences, (unsigned)gi.bad, T(S_GPS_BAD)); }
+static void v_link(char *b, int n)
+{
+    uint32_t r, e, err;
+    int last;
+    gps_stats(&r, &e, &err, &last);
+    const char *st = gps_state() == GPS_ABSENT ? "absent" : gps_state() == GPS_RUNNING ? "on" : "...";
+    snprintf(b, n, "%s  %u/%u/%u  #%d", st, (unsigned)r, (unsigned)e, (unsigned)err, last);
+}
 
 static const menu_item_t info_items[] = {
     {IC_PIN, S_GPS_LAT, NULL, v_lat},
@@ -271,6 +279,7 @@ static const menu_item_t info_items[] = {
     {IC_SUN, S_GPS_ALT, NULL, v_alt},
     {IC_CLOCK, S_GPS_UTC, NULL, v_utc},
     {IC_CHIP, S_GPS_MSGS, NULL, v_msgs},
+    {IC_CHIP, S_GPS_LINK, NULL, v_link},
 };
-static menu_t info_menu = {S_APP_MAP, info_items, 9, 0};
+static menu_t info_menu = {S_APP_MAP, info_items, 10, 0};
 MENU_SCREEN(scr_gps_info, "gps-info", &info_menu);

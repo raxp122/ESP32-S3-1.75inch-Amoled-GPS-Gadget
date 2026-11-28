@@ -207,6 +207,7 @@ typedef enum {
     S_GPS_UTC,
     S_GPS_MSGS,
     S_GPS_BAD,
+    S_GPS_LINK,
     S_MAP_ZOOM_F,
     S_MAP_NONE,
     S_MAP_WALK,
