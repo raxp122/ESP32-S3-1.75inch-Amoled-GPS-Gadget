@@ -58,7 +58,8 @@ video caricati dal telefono.
 - Le LVGL image che puntano a buffer statici: niente `free` in `leave()` (la vecchia schermata viene
   ancora disegnata durante la dissolvenza).
 - Ogni PR aggiunge le sue modifiche in `CHANGELOG.md` (sezione "Next", in inglese). README in inglese.
-- Push, merge e release solo quando l'utente lo chiede (ogni merge su `main` diventa una release OTA).
+- Push sul branch di lavoro: automatico, a fine lavoro. Merge su `main` (e quindi release OTA) solo
+  quando l'utente lo chiede.
 
 ## Build e test
 
