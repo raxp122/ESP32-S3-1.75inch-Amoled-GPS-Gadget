@@ -26,19 +26,20 @@ static esp_err_t reg_read(i2c_master_dev_handle_t d, uint8_t reg, uint8_t *buf, 
     return i2c_master_transmit_receive(d, &reg, 1, buf, n, 50);
 }
 
-static i2c_master_dev_handle_t add_dev_hz(uint8_t addr, uint32_t hz)
+static i2c_master_dev_handle_t add_dev_hz(uint8_t addr, uint32_t hz, uint32_t stretch_us)
 {
     i2c_device_config_t cfg = {
         .dev_addr_length = I2C_ADDR_BIT_LEN_7,
         .device_address = addr,
         .scl_speed_hz = hz,
+        .scl_wait_us = stretch_us,   // 0: the driver's 2 ms
     };
     i2c_master_dev_handle_t h = NULL;
     ESP_ERROR_CHECK(i2c_master_bus_add_device(bus, &cfg, &h));
     return h;
 }
 
-static i2c_master_dev_handle_t add_dev(uint8_t addr) { return add_dev_hz(addr, 300000); }
+static i2c_master_dev_handle_t add_dev(uint8_t addr) { return add_dev_hz(addr, 300000, 0); }
 
 // A chip left half-way through a transfer by a software reset can hold SDA low forever:
 // up to 9 clock pulses let it finish the byte, then a STOP frees the bus.
@@ -149,8 +150,10 @@ void board_init(void)
     dev_imu = add_dev(ADDR_IMU);
     dev_touch = add_dev(ADDR_TOUCH);
     // -G: the LC76G answers on two addresses (commands / data), at 100 kHz like Waveshare's example
-    dev_gps_w = add_dev_hz(0x50, 100000);
-    dev_gps_r = add_dev_hz(0x54, 100000);
+    // it holds the clock low while it prepares an answer (clock stretching) for longer than the
+    // driver's default 2 ms: up to ~100 ms allowed, like the old driver's maximum
+    dev_gps_w = add_dev_hz(0x50, 100000, 100000);
+    dev_gps_r = add_dev_hz(0x54, 100000, 100000);
     axp_init();
     tca_init();
 
@@ -304,7 +307,10 @@ int board_gps_read(char *buf, int max)
     if (i2c_master_transmit(dev_gps_w, ask, sizeof(ask), 1000) != ESP_OK) return -1;
     vTaskDelay(pdMS_TO_TICKS(100));
     uint8_t b[4] = {0};
-    if (i2c_master_receive(dev_gps_r, b, 4, 1000) != ESP_OK) return -2;
+    if (i2c_master_receive(dev_gps_r, b, 4, 1000) != ESP_OK) {
+        vTaskDelay(pdMS_TO_TICKS(50));   // once more, a little later
+        if (i2c_master_receive(dev_gps_r, b, 4, 1000) != ESP_OK) return -2;
+    }
     uint32_t n = b[0] | b[1] << 8 | b[2] << 16 | (uint32_t)b[3] << 24;
     if (n == 0 || n > 65536) return 0;
     if (n > (uint32_t)max) n = max;
