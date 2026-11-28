@@ -26,11 +26,18 @@ def main():
     name = path.replace("/", "-") + ".amv"
     pbf = os.path.join(out, "input.osm.pbf")
     req = urllib.request.Request(GEOFABRIK % path, headers={"User-Agent": "AmuletOS-maps/1"})
-    with urllib.request.urlopen(req, timeout=900) as r, open(pbf, "wb") as f:
-        while True:
-            b = r.read(1 << 20)
-            if not b: break
-            f.write(b)
+    for attempt in range(6):   # the runner's network is sometimes not ready yet
+        try:
+            with urllib.request.urlopen(req, timeout=900) as r, open(pbf, "wb") as f:
+                while True:
+                    b = r.read(1 << 20)
+                    if not b: break
+                    f.write(b)
+            break
+        except OSError as e:
+            if attempt == 5: raise
+            print("download failed (%s), again in %d s" % (e, 20 * (attempt + 1)), flush=True)
+            time.sleep(20 * (attempt + 1))
     print("%s: %.0f MB of OpenStreetMap data" % (path, os.path.getsize(pbf) / 1e6), flush=True)
     t0, date = time.time(), int(time.strftime("%Y%m%d"))
     tiles = make_vector.Tiles()
