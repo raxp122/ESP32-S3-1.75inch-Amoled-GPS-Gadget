@@ -44,7 +44,8 @@ video caricati dal telefono.
 
 - Le impostazioni vivono nell'NVS in fondo alla flash (`partitions.csv`): mai cancellare la flash negli
   aggiornamenti; i campi nuovi di `settings_t` vanno sempre in fondo (un blob vecchio si legge sopra i
-  default). La tabella partizioni non si cambia senza un piano per le impostazioni.
+  default), `SETTINGS_LEN` va spostato sull'ultimo campo e i campi nuovi conviene che abbiano 0 come
+  valore predefinito (un blob salvato prima di `SETTINGS_LEN` può contenere un byte di padding a 0). La tabella partizioni non si cambia senza un piano per le impostazioni.
 - I media stanno solo sulla microSD (`/amulet`, anteprime in `/amulet/.thumb`).
 - Nuova logica pura: prima in `core.c` con i test, poi interfaccia e hardware.
 - Ogni stringa nuova va in `i18n.h` e in `i18n.c` in tutte e due le lingue. Il font copre Latin-1:

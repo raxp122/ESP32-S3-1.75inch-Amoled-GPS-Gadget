@@ -5,6 +5,10 @@ number of the published release (`0.1.<build>`).
 
 ## Next
 
+- Settings: the blob is saved without the struct's trailing padding (`SETTINGS_LEN`): a field
+  added at the end could read an old padding byte as 0. That is what switched reversed tarot
+  cards off after the update; they use a new field now (`tarot_no_reversed`, 0 = reversed on).
+- Home: the alphabetical ring runs the other way, apps starting with A on the left.
 - Map app (-G board): GPS position on vector maps drawn by the pendant (`vmap.c`): continuous
   zoom on the bezel (clockwise in), street names, direction up or north up (long press), battery
   at the top, the arrow and a hint show whether the direction is calibrated or the user should

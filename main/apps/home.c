@@ -7,8 +7,9 @@
 // At 6 o'clock, between the two strokes of the horizon, a fixed shortcut: one app chosen in
 // Settings > Screen > Shortcut (Settings by default). It stays in the ring too.
 //
-// The apps are in alphabetical order of their names in the current language; apps[] keeps its
-// own order because the shortcut setting stores an index into it.
+// The apps are in alphabetical order of their names in the current language, A on the left of
+// the ring (the ring runs Z to A clockwise); apps[] keeps its own order because the shortcut
+// setting stores an index into it.
 //
 // The ring follows the finger: sliding clockwise along the edge moves the icons clockwise.
 // No LVGL transforms (they force extra layers: slow, and they tear on this panel); the discs
@@ -71,7 +72,7 @@ static void sort_apps(void)
     order_lang = g_set.lang;
     for (int i = 0; i < N_APPS; i++) order[i] = i;
     for (int i = 1; i < N_APPS; i++)   // insertion sort: a handful of names
-        for (int j = i; j > 0 && name_cmp(T(apps[order[j]].name), T(apps[order[j - 1]].name)) < 0; j--) {
+        for (int j = i; j > 0 && name_cmp(T(apps[order[j]].name), T(apps[order[j - 1]].name)) > 0; j--) {
             int t = order[j];
             order[j] = order[j - 1];
             order[j - 1] = t;
