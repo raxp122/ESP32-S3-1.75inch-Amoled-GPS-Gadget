@@ -22,4 +22,5 @@ void        gps_get(gps_info_t *info, float *heading);
 heading_quality_t gps_heading_quality(void);
 // how the reads of the module go: reads, empty ones (nothing waiting), I2C errors, the last
 // failed step (see board_gps_read)
-void        gps_stats(uint32_t *reads, uint32_t *empty, uint32_t *errors, int *last);
+// code: esp_err_t of the last failure (timeout: the module held the bus, fail: it refused)
+void        gps_stats(uint32_t *reads, uint32_t *empty, uint32_t *errors, int *last, int *code);

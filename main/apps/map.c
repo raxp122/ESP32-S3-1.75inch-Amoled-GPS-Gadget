@@ -263,10 +263,12 @@ static void v_msgs(char *b, int n) { refresh(); snprintf(b, n, "%u  (%u %s)", (u
 static void v_link(char *b, int n)
 {
     uint32_t r, e, err;
-    int last;
-    gps_stats(&r, &e, &err, &last);
+    int last, code;
+    gps_stats(&r, &e, &err, &last, &code);
     const char *st = gps_state() == GPS_ABSENT ? "absent" : gps_state() == GPS_RUNNING ? "on" : "...";
-    snprintf(b, n, "%s  %u/%u/%u  #%d", st, (unsigned)r, (unsigned)e, (unsigned)err, last);
+    // the failing step and how: t = timeout (the module held the bus), n = refused (NACK)
+    const char *how = !err ? "" : code == 0x107 ? "t" : code == -1 || code == 0x103 || code == 0x108 ? "n" : "?";
+    snprintf(b, n, "%s  %u/%u/%u  #%d%s", st, (unsigned)r, (unsigned)e, (unsigned)err, last, how);
 }
 
 static const menu_item_t info_items[] = {
