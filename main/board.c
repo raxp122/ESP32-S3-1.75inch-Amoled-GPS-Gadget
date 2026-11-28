@@ -15,15 +15,28 @@ static i2c_master_bus_handle_t bus;
 static i2c_master_dev_handle_t dev_tca, dev_rtc, dev_imu, dev_touch, dev_axp, dev_gps_w, dev_gps_r;
 static bool imu_ok;
 
+// The bus is shared; the GPS needs it to itself for a whole exchange (command, ~100 ms, answer):
+// other chips talking in between seem to break it. Everyone on the bus takes this lock.
+static SemaphoreHandle_t bus_mtx;
+
+void board_i2c_lock(void) { if (bus_mtx) xSemaphoreTakeRecursive(bus_mtx, portMAX_DELAY); }
+void board_i2c_unlock(void) { if (bus_mtx) xSemaphoreGiveRecursive(bus_mtx); }
+
 static esp_err_t reg_write(i2c_master_dev_handle_t d, uint8_t reg, uint8_t val)
 {
     uint8_t b[2] = {reg, val};
-    return i2c_master_transmit(d, b, 2, 50);
+    board_i2c_lock();
+    esp_err_t r = i2c_master_transmit(d, b, 2, 50);
+    board_i2c_unlock();
+    return r;
 }
 
 static esp_err_t reg_read(i2c_master_dev_handle_t d, uint8_t reg, uint8_t *buf, size_t n)
 {
-    return i2c_master_transmit_receive(d, &reg, 1, buf, n, 50);
+    board_i2c_lock();
+    esp_err_t r = i2c_master_transmit_receive(d, &reg, 1, buf, n, 50);
+    board_i2c_unlock();
+    return r;
 }
 
 static i2c_master_dev_handle_t add_dev_hz(uint8_t addr, uint32_t hz, uint32_t stretch_us)
@@ -134,6 +147,7 @@ static void imu_init(void)
 
 void board_init(void)
 {
+    bus_mtx = xSemaphoreCreateRecursiveMutex();
     bus_unstick(PIN_I2C_SDA, PIN_I2C_SCL);
     i2c_master_bus_config_t bc = {
         .clk_source = I2C_CLK_SRC_DEFAULT,
@@ -173,7 +187,9 @@ i2c_master_dev_handle_t board_touch_dev(void) { return dev_touch; }
 
 bool board_touch_recover(void)
 {
+    board_i2c_lock();
     i2c_master_bus_reset(bus);
+    board_i2c_unlock();
     gpio_set_level(PIN_TP_RST, 0);
     vTaskDelay(pdMS_TO_TICKS(10));
     gpio_set_level(PIN_TP_RST, 1);
@@ -258,7 +274,10 @@ bool board_rtc_write(const struct tm *t)
         bin2bcd((t->tm_year - 100) % 100),
     };
     for (int tries = 0; tries < 3; tries++) {
-        if (i2c_master_transmit(dev_rtc, b, sizeof(b), 50) != ESP_OK) continue;
+        board_i2c_lock();
+        esp_err_t w = i2c_master_transmit(dev_rtc, b, sizeof(b), 50);
+        board_i2c_unlock();
+        if (w != ESP_OK) continue;
         struct tm r;
         if (board_rtc_get(&r) == RTC_OK && r.tm_mday == t->tm_mday && r.tm_year == t->tm_year) return true;
     }
@@ -297,7 +316,10 @@ bool board_imu_read(vec3_t *a, vec3_t *g)
 bool board_gps_probe(void)
 {
     uint8_t ask[8] = {0x08, 0x00, 0x51, 0xAA, 0x04, 0x00, 0x00, 0x00};
-    return i2c_master_transmit(dev_gps_w, ask, sizeof(ask), 1000) == ESP_OK;
+    board_i2c_lock();
+    bool ok = i2c_master_transmit(dev_gps_w, ask, sizeof(ask), 1000) == ESP_OK;
+    board_i2c_unlock();
+    return ok;
 }
 
 static esp_err_t gps_err;   // the last I2C error of the GPS (diagnostics)
@@ -315,7 +337,17 @@ static bool gps_rx(uint8_t *b, size_t n, int tries, int timeout_ms)
     return false;
 }
 
+static int gps_read(char *buf, int max);
+
 int board_gps_read(char *buf, int max)
+{
+    board_i2c_lock();   // the whole exchange without other traffic on the bus
+    int r = gps_read(buf, max);
+    board_i2c_unlock();
+    return r;
+}
+
+static int gps_read(char *buf, int max)
 {
     // ask how many bytes are waiting, then ask for them: the module needs ~100 ms each time
     uint8_t ask[8] = {0x08, 0x00, 0x51, 0xAA, 0x04, 0x00, 0x00, 0x00};

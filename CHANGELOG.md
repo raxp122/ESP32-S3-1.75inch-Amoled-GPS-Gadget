@@ -5,6 +5,9 @@ number of the published release (`0.1.<build>`).
 
 ## Next
 
+- GPS: every transfer on the shared I2C bus takes a lock now, and the GPS keeps it for its whole
+  exchange (command, ~100 ms, answer), so the touch and the other chips no longer talk in the
+  middle of it (Waveshare's example has the bus to itself; the answer kept failing at step 2).
 - GPS: the length read is tried up to five times (then the whole exchange once more), as the
   module refuses while busy; the details page says how the last read failed (t = timeout,
   n = refused).

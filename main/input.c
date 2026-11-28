@@ -52,12 +52,15 @@ static bool touch_read(int *x, int *y)
 {
     static const uint8_t rd[2] = {0xD0, 0x00}, ack[3] = {0xD0, 0x00, 0xAB};
     uint8_t b[15] = {0};
-    if (i2c_master_transmit_receive(board_touch_dev(), rd, 2, b, sizeof(b), 20) != ESP_OK) {
+    board_i2c_lock();
+    esp_err_t r = i2c_master_transmit_receive(board_touch_dev(), rd, 2, b, sizeof(b), 20);
+    if (r == ESP_OK) i2c_master_transmit(board_touch_dev(), ack, 3, 20);
+    board_i2c_unlock();
+    if (r != ESP_OK) {
         touch_err_run++;
         return false;
     }
     touch_err_run = 0;
-    i2c_master_transmit(board_touch_dev(), ack, 3, 20);
     if (b[6] != 0xAB) return false;
     int n = b[5] & 0x7F;
     if (n == 0 || n > 2 || (b[0] & 0x0F) != 0x06) return false;
