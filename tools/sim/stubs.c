@@ -248,3 +248,6 @@ void gps_get(gps_info_t *g, float *heading)
     g->time_ok = true; g->hh = 10; g->mm = 15; g->ss = 30;
     *heading = sim_gps >= 3 ? 45 : -1;
 }
+
+void board_i2c_lock(void) {}
+void board_i2c_unlock(void) {}
