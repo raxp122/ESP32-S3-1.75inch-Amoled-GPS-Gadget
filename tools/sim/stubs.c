@@ -226,3 +226,22 @@ void packs_install(const char *name, const char *version) { sim_job = PACKJ_RUNN
 pack_job_t packs_job(void) { return sim_job; }
 int packs_progress(void) { return 42; }
 const char *packs_error(void) { return ""; }
+
+/* ---- GPS: sim_gps 0 = starting, 1 = searching, 2 = a fix walking north-east ---- */
+#include "gps.h"
+int sim_gps;
+void gps_start(void) {}
+void gps_stop(void) {}
+gps_state_t gps_state(void) { return sim_gps ? GPS_RUNNING : GPS_STARTING; }
+void gps_get(gps_info_t *g, float *heading)
+{
+    memset(g, 0, sizeof(*g));
+    g->sentences = sim_gps ? 120 : 0;
+    g->sats_view = 9;
+    *heading = -1;
+    if (sim_gps < 2) return;
+    g->fix = true; g->lat = 45.4642; g->lon = 9.19; g->alt_m = 122; g->hdop = 0.9f;
+    g->speed_kmh = 4.8f; g->course = 45; g->course_ok = true; g->sats_used = 8;
+    g->time_ok = true; g->hh = 10; g->mm = 15; g->ss = 30;
+    *heading = 45;
+}

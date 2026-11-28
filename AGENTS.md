@@ -20,6 +20,8 @@ video caricati dal telefono.
 - `main/web.*` + `main/www/*.html`: server e pagine servite dal ciondolo (caricamento con PIN,
   configurazione Wi-Fi). La conversione (ritaglio, GIF, video → AMJ) la fa il browser.
 - `main/wifi_mgr.*`, `main/ota.*`: Wi-Fi, hotspot con DNS captive, NTP; aggiornamenti dalle release.
+- `main/gps.*`: GPS LC76G della -G (I2C 0x50/0x54) e direzione dal giroscopio, accesi solo mentre
+  un'app li chiede (Mappa). `tools/maps/make_map.py`: tasselli della mappa da OpenStreetMap, sul PC.
 - `main/i18n.*`: testi in italiano e inglese.
 - `tools/sim/`: simulatore (il vero codice dell'interfaccia con hardware finto). `sh tools/sim/run.sh`
   scrive in `tools/sim/out/` le schermate e `layout-report.md` (testi fuori dal cerchio). Le modifiche
