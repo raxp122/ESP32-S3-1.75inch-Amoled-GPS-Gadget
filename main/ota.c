@@ -18,6 +18,7 @@
 #include "esp_http_client.h"
 #include "esp_https_ota.h"
 #include "esp_log.h"
+#include "esp_wifi.h"
 #include "esp_ota_ops.h"
 #include "esp_system.h"
 #include "freertos/FreeRTOS.h"
@@ -124,7 +125,7 @@ static void do_install(void)
         .url = URL_APP,
         .crt_bundle_attach = esp_crt_bundle_attach,
         .timeout_ms = 20000,
-        .buffer_size = 4096,
+        .buffer_size = 16384,
         .buffer_size_tx = 4096,
         .keep_alive_enable = true,
     };
@@ -150,10 +151,12 @@ static void do_install(void)
         return;
     }
     int total = esp_https_ota_get_image_size(h);
+    esp_wifi_set_ps(WIFI_PS_NONE);   // full speed while downloading
     while ((r = esp_https_ota_perform(h)) == ESP_ERR_HTTPS_OTA_IN_PROGRESS) {
         int got = esp_https_ota_get_image_len_read(h);
         if (total > 0) progress = got * 100 / total;
     }
+    esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
     if (r != ESP_OK || !esp_https_ota_is_complete_data_received(h)) {
         esp_https_ota_abort(h);
         fail(T(S_ERR_DOWNLOAD));

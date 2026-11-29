@@ -9,6 +9,9 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include "esp_timer.h"
 #include "esp_crt_bundle.h"
 #include "esp_heap_caps.h"
 #include "esp_http_client.h"
@@ -22,11 +25,13 @@ static const char *TAG = "packs";
 
 static volatile pack_job_t job = PACKJ_IDLE;
 static volatile int progress;
+static volatile int speed_kbs;   // of the running download
 static char err[80];
 static char job_name[24], job_ver[16];
 
 pack_job_t packs_job(void) { return job; }
 int packs_progress(void) { return progress; }
+int packs_speed_kbs(void) { return job == PACKJ_RUNNING ? speed_kbs : 0; }
 const char *packs_error(void) { return err; }
 
 void packs_path(const char *name, const char *file, char *out, int n)
@@ -182,6 +187,8 @@ static void install(void)
     job = PACKJ_DONE;
 }
 
+#define FETCH_BUF 16384
+
 static char fetch_url[200], fetch_path[128], fetch_label[64];
 static bool fetching;
 
@@ -198,19 +205,37 @@ static bool fetch_once(const char *part, int64_t *got, int64_t *total)
     if (!h) return false;
     if (status == 200) have = 0;   // the server sends it all again: start over
     if (len > 0) *total = have + len;
-    FILE *f = fopen(part, have ? "ab" : "wb");
-    uint8_t *buf = heap_caps_malloc(32768, MALLOC_CAP_SPIRAM);
-    bool ok = f && buf;
+    int fd = open(part, have ? O_WRONLY | O_APPEND : O_WRONLY | O_CREAT | O_TRUNC, 0664);
+    // internal DMA memory: the SD card takes it in one go (from PSRAM FATFS copies it one
+    // 512-byte sector at a time, several times slower)
+    size_t bs = FETCH_BUF;
+    uint8_t *buf = heap_caps_malloc(bs, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+    if (!buf) { bs = 32768; buf = heap_caps_malloc(bs, MALLOC_CAP_SPIRAM); }
+    bool ok = fd >= 0 && buf;
     *got = have;
+    int64_t t0 = esp_timer_get_time(), b0 = have;
     while (ok) {
-        int n = esp_http_client_read(h, (char *)buf, 32768);
-        if (n < 0) { ok = false; break; }
-        if (n == 0) break;
-        ok = fwrite(buf, 1, n, f) == (size_t)n;
-        *got += n;
+        // fill the whole buffer: whole clusters to the card
+        size_t fill = 0;
+        while (fill < bs) {
+            int n = esp_http_client_read(h, (char *)buf + fill, bs - fill);
+            if (n < 0) { ok = false; break; }
+            if (n == 0) break;
+            fill += n;
+        }
+        if (fill && write(fd, buf, fill) != (ssize_t)fill) ok = false;
+        *got += fill;
         if (*total > 0) progress = (int)(*got * 100 / *total);
+        int64_t now = esp_timer_get_time();
+        if (now - t0 > 2000000) {   // the speed over the last couple of seconds
+            speed_kbs = (int)((*got - b0) * 1000000 / (now - t0) / 1024);
+            ESP_LOGI(TAG, "%d%% %d KB/s", progress, speed_kbs);
+            t0 = now;
+            b0 = *got;
+        }
+        if (fill < bs) break;   // the end (or an error)
     }
-    if (f && fclose(f)) ok = false;
+    if (fd >= 0 && close(fd)) ok = false;
     heap_caps_free(buf);
     esp_http_client_close(h);
     esp_http_client_cleanup(h);
@@ -235,6 +260,7 @@ static void fetch(void)
             vTaskDelay(pdMS_TO_TICKS(3000));
             if (wifi_mgr_state() != WIFI_CONNECTED) vTaskDelay(pdMS_TO_TICKS(7000));
         }
+        speed_kbs = 0;
         ok = fetch_once(part, &got, &total);
     }
     esp_wifi_set_ps(WIFI_PS_MIN_MODEM);

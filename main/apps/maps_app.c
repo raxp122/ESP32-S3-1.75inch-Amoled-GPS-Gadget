@@ -182,7 +182,11 @@ static void g_update(void)
     sd_space(&t, &f);
     char part[150];
     snprintf(part, sizeof(part), "%s.part", p);
-    if (!strcmp(packs_fetch_path(), p)) snprintf(b, sizeof(b), T(S_MAPS_DOWNLOADING), packs_progress());
+    if (!strcmp(packs_fetch_path(), p)) {
+        int n = snprintf(b, sizeof(b), T(S_MAPS_DOWNLOADING), packs_progress());
+        if (packs_speed_kbs() && n > 0 && n < (int)sizeof(b))
+            snprintf(b + n, sizeof(b) - n, "\n%d KB/s", packs_speed_kbs());
+    }
     else if (have) snprintf(b, sizeof(b), "%s", T(S_MAPS_INSTALLED));
     else if (stat(part, &st) == 0) snprintf(b, sizeof(b), "%s", T(S_MAPS_TAP_RESUME));
     else if (f < area->bytes + 20000000ULL) snprintf(b, sizeof(b), "%s", T(S_MAPS_NO_SPACE));
@@ -262,7 +266,12 @@ static void s_delete(void)
     ui_rebuild();
 }
 
-static void v_dl(char *b, int n) { snprintf(b, n, "%d%%", packs_progress()); }
+static void v_dl(char *b, int n)
+{
+    int s = packs_speed_kbs();
+    if (s) snprintf(b, n, "%d%% \xC2\xB7 %d KB/s", packs_progress(), s);
+    else snprintf(b, n, "%d%%", packs_progress());
+}
 
 static bool is_map_download(void)
 {

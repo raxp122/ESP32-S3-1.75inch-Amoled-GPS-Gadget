@@ -5,6 +5,10 @@ number of the published release (`0.1.<build>`).
 
 ## Next
 
+- Downloads: map files are written to the microSD from internal DMA memory in 16 KB blocks
+  (from PSRAM the card got them one sector at a time) and the speed in KB/s is shown next to the
+  percentage. Firmware updates also keep the Wi-Fi on with the screen off and run without Wi-Fi
+  power saving.
 - Maps: downloads go on in the background. Leaving the page no longer stops them, the Wi-Fi stays
   on while one runs (also with the screen off), a dropped connection resumes where it stopped
   (HTTP Range, up to 8 tries; a failed download resumes on the next tap) and a toast says when

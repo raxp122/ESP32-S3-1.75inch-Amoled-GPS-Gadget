@@ -233,6 +233,7 @@ const char *packs_fetch_path(void) { return sim_dl_path; }
 const char *packs_fetch_label(void) { return sim_dl_label; }
 pack_job_t packs_job(void) { return sim_dl_path[0] ? PACKJ_RUNNING : sim_job; }
 int packs_progress(void) { return 42; }
+int packs_speed_kbs(void) { return sim_dl_path[0] ? 412 : 0; }
 const char *packs_error(void) { return ""; }
 
 /* ---- GPS: sim_gps 0 = starting, 1 = searching, 2 = a fix walking north-east ---- */

@@ -16,6 +16,7 @@ bool        packs_ready(const char *name, const char *version);
 void        packs_install(const char *name, const char *version);   // in the background
 pack_job_t  packs_job(void);
 int         packs_progress(void);      // 0-100
+int         packs_speed_kbs(void);     // of the running download (0: not measured yet)
 const char *packs_error(void);
 // "/sdcard/amulet/apps/<name>/<file>"
 void        packs_path(const char *name, const char *file, char *out, int n);
