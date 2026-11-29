@@ -202,6 +202,7 @@ static void player_task(void *arg)
         }
         first = false;
         const media_item_t *m = media_get(cur);
+        if (!m) { cur = 0; vTaskDelay(pdMS_TO_TICKS(100)); continue; }   // the list just changed (upload, delete)
         char path[96];
         snprintf(path, sizeof(path), MEDIA_DIR "/%s", m->file);
         int kind = m->kind;
@@ -265,7 +266,8 @@ static void leave(void)
 {
     if (running) {
         quit = true;
-        xSemaphoreTake(done_sem, pdMS_TO_TICKS(3000));
+        // the player must be gone before a new one can start (a slow card read can take a while)
+        if (xSemaphoreTake(done_sem, pdMS_TO_TICKS(10000)) != pdTRUE) ESP_LOGW(TAG, "player still running");
     }
     display_direct_end();
     ui_brightness_override(-1);

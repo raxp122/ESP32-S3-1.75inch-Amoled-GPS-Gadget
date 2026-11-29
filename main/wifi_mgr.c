@@ -186,7 +186,18 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     }
 }
 
+// called by the UI (power policy, settings), the Wi-Fi event task (scan done) and the web
+// server: one at a time, or a stop could cut through a start
+static SemaphoreHandle_t mode_mtx;
+static void update_mode_locked(void);
 static void update_mode(void)
+{
+    if (mode_mtx) xSemaphoreTakeRecursive(mode_mtx, portMAX_DELAY);
+    update_mode_locked();
+    if (mode_mtx) xSemaphoreGiveRecursive(mode_mtx);
+}
+
+static void update_mode_locked(void)
 {
     bool need = (g_set.wifi_on && !suspended) || ap_on || scan_users > 0;
     if (!need) {
@@ -225,6 +236,7 @@ static void update_mode(void)
 void wifi_mgr_init(void)
 {
     mtx = xSemaphoreCreateMutex();
+    mode_mtx = xSemaphoreCreateRecursiveMutex();
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     sta_netif = esp_netif_create_default_wifi_sta();

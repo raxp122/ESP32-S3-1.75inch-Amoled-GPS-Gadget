@@ -9,7 +9,7 @@
 #include "esp_heap_caps.h"
 
 #define MAX_FILES  8
-#define CACHE      48            // tile blobs kept in memory
+#define CACHE      64            // tile blobs kept in memory
 #define MAX_PTS    1024
 #define RGB(r, g, b) (uint16_t)(((r) >> 3) << 11 | ((g) >> 2) << 5 | ((b) >> 3))
 
@@ -218,7 +218,8 @@ static style_t style(int kind)
 
 /* ---------------- render ---------------- */
 
-typedef struct { const char *name; uint32_t len; int x, y, prio; } cand_t;
+// the name is copied: the tile it came from may leave the cache before the labels are placed
+typedef struct { char name[40]; uint32_t len; int x, y, prio; } cand_t;
 
 bool vmap_render(uint16_t *buf, int w, int h, double lat, double lon, float zoom, float rot,
                  vmap_label_t *labels, int max_labels, int *n_labels)
@@ -287,7 +288,15 @@ bool vmap_render(uint16_t *buf, int w, int h, double lat, double lon, float zoom
                                 int d = abs(r2 - 115 * 115);
                                 if (d < bd) { bd = d; best = i; bx = x; by = y; }
                             }
-                            if (best >= 0) cand[nc++] = (cand_t){(const char *)f.name, f.name_len, bx, by, f.kind};
+                            if (best >= 0) {
+                                cand_t *cd = &cand[nc++];
+                                uint32_t L = f.name_len < sizeof(cd->name) - 1 ? f.name_len : sizeof(cd->name) - 1;
+                                while (L < f.name_len && L > 0 && ((uint8_t)f.name[L] & 0xC0) == 0x80) L--;   // whole UTF-8 characters
+                                memcpy(cd->name, f.name, L);
+                                cd->name[L] = 0;
+                                cd->len = L;
+                                cd->x = bx; cd->y = by; cd->prio = f.kind;
+                            }
                         }
                     }
                 }

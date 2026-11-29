@@ -5,6 +5,14 @@ number of the published release (`0.1.<build>`).
 
 ## Next
 
+- Downloads (maps, packs, firmware) keep the screen on: no idle timeout while one runs.
+- Stability review:
+  - Map: road names are copied for the labels. They used to point into tiles that could leave
+    the cache during the same drawing (use after free); the tile cache is bigger (64).
+  - Pendant: no crash when the media list changes under the player (upload or delete from the
+    phone), and leaving waits longer for the player to stop.
+  - Wi-Fi: mode changes from the UI, the Wi-Fi events and the web server are serialised.
+  - GPS task stack 6 KB.
 - Downloads: the file is synced to the microSD every MB, so after a crash or a power off it
   resumes from there (before, the size of an unclosed file stayed at zero). The download task
   has a bigger stack for the TLS handshakes of the retries, and the DMA buffer is used only

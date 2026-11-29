@@ -415,6 +415,9 @@ bool ui_clock_ambient(void)
 }
 
 // Battery: how often the inputs are polled and whether the Wi-Fi may sleep
+// a map or a firmware coming down: no screen timeout, no Wi-Fi saving
+static bool downloading(void) { return packs_job() == PACKJ_RUNNING || ota_state() == OTA_DOWNLOADING; }
+
 static void power_policy(void)
 {
     const screen_t *s = ui_current();
@@ -433,8 +436,7 @@ static void power_policy(void)
     bool idle_off = off && now - off_since_us > 60LL * 1000 * 1000;
     // with the GPS on (Map) the Wi-Fi radio, millimetres away, would drown the satellites
     // a download (maps, app packs) goes on in the background with the screen off
-    bool downloading = packs_job() == PACKJ_RUNNING || ota_state() == OTA_DOWNLOADING;
-    wifi_mgr_set_suspend((g_set.wifi_save && !downloading && (pendant || idle_off || ambient)) || gps_state() != GPS_OFF);
+    wifi_mgr_set_suspend((g_set.wifi_save && !downloading() && (pendant || idle_off || ambient)) || gps_state() != GPS_OFF);
 }
 
 static void tick_cb(lv_timer_t *t)
@@ -450,7 +452,7 @@ static void tick_cb(lv_timer_t *t)
     if (s && s->tick) s->tick();
     status_update();
     // menus: off after the idle time (pendant mode has its own rules)
-    if (!off && s && !(s->flags & SCR_NO_SLEEP) && !ui_clock_keeps_on() && g_set.sleep_s &&
+    if (!off && s && !(s->flags & SCR_NO_SLEEP) && !ui_clock_keeps_on() && g_set.sleep_s && !downloading() &&
         input_idle_ms() > g_set.sleep_s * 1000u)
         ui_screen_off(false);
 }
