@@ -13,7 +13,7 @@
 static const char *TAG = "board";
 
 static i2c_master_bus_handle_t bus;
-static i2c_master_dev_handle_t dev_tca, dev_rtc, dev_imu, dev_touch, dev_axp, dev_gps_w, dev_gps_r;
+static i2c_master_dev_handle_t dev_tca, dev_rtc, dev_imu, dev_touch, dev_axp, dev_gps_w, dev_gps_r, dev_gps_d;
 static bool imu_ok;
 
 // The bus is shared; the GPS needs it to itself for a whole exchange (command, ~100 ms, answer):
@@ -169,6 +169,7 @@ void board_init(void)
     // driver's default 2 ms: up to ~100 ms allowed, like the old driver's maximum
     dev_gps_w = add_dev_hz(0x50, 100000, 100000);
     dev_gps_r = add_dev_hz(0x54, 100000, 100000);
+    dev_gps_d = add_dev_hz(0x58, 100000, 100000);   // commands to the module
     axp_init();
     tca_init();
 
@@ -386,6 +387,31 @@ static int gps_read(char *buf, int max)
         n = max;
     }
     return ok ? (int)n : -4;
+}
+
+// a command to the module (Quectel LC76G I2C note: ask the free room, announce the length at
+// register 0xAA531000, then the bytes to 0x58); the answer ($PAIR001) comes with the NMEA
+int board_gps_write(const char *cmd, int len)
+{
+    board_i2c_lock();
+    int r = 0;
+    uint8_t ask[8] = {0x04, 0x00, 0x51, 0xAA, 0x04, 0x00, 0x00, 0x00};
+    uint8_t b[4] = {0};
+    if ((gps_err = i2c_master_transmit(dev_gps_w, ask, sizeof(ask), 1000)) != ESP_OK) r = -5;
+    if (!r) { vTaskDelay(pdMS_TO_TICKS(20)); if (!gps_rx(b, 4, 5, 1000)) r = -6; }
+    uint32_t room = b[0] | b[1] << 8 | b[2] << 16 | (uint32_t)b[3] << 24;
+    if (!r && room < (uint32_t)len) r = -7;
+    if (!r) {
+        uint8_t cr[8] = {0x00, 0x10, 0x53, 0xAA, (uint8_t)len, (uint8_t)(len >> 8), 0, 0};
+        vTaskDelay(pdMS_TO_TICKS(20));
+        if ((gps_err = i2c_master_transmit(dev_gps_w, cr, sizeof(cr), 1000)) != ESP_OK) r = -8;
+    }
+    if (!r) {
+        vTaskDelay(pdMS_TO_TICKS(20));
+        if ((gps_err = i2c_master_transmit(dev_gps_d, (const uint8_t *)cmd, len, 1000)) != ESP_OK) r = -9;
+    }
+    board_i2c_unlock();
+    return r;
 }
 
 bool board_imu_accel(vec3_t *g)

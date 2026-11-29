@@ -321,6 +321,13 @@ bool nmea_checksum_ok(const char *s)
     return h >= 0 && l >= 0 && ((h << 4) | l) == sum;
 }
 
+void nmea_build(const char *body, char *out, size_t n)
+{
+    uint8_t sum = 0;
+    for (const char *p = body; *p; p++) sum ^= (uint8_t)*p;
+    snprintf(out, n, "$%s*%02X\r\n", body, sum);
+}
+
 double nmea_coord(const char *v, const char *hemi)
 {
     if (!v || !*v) return 0;

@@ -138,6 +138,8 @@ typedef struct { gps_info_t info; char buf[120]; uint8_t n; bool in_line; } nmea
 void   nmea_init(nmea_t *p);
 void   nmea_feed(nmea_t *p, const char *data, size_t len);   // any chunks, noise in between is skipped
 bool   nmea_checksum_ok(const char *sentence);               // "$....*HH"
+// "$" body "*HH\r\n" into out: a command for the module (e.g. body "PAIR002")
+void   nmea_build(const char *body, char *out, size_t n);
 double nmea_coord(const char *value, const char *hemi);      // "4807.038","N" -> 48.1173
 
 /* Heading without a magnetometer: the gyroscope turn rate around the vertical (from gravity)

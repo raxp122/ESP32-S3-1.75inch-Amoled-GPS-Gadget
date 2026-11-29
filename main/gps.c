@@ -26,7 +26,34 @@ static char text[NMEA_MAX];
 static volatile int64_t last_course_us;
 static volatile uint32_t n_reads, n_empty, n_err, last_err;   // diagnostics for the details page
 static volatile int last_code;
-static char last_rmc[48], last_gsv[48];   // raw sentences for the details page
+static char last_rmc[48], last_gsv[48], last_ack[48];   // raw sentences for the details page
+static int last_cmd_err;                    // the last command written to the module (0 = sent)
+static esp_timer_handle_t standby_timer;    // the end of the standby: back into reset
+#define STANDBY_MIN 30                      // the GNSS sleeps this long, remembering the sky
+
+static void cmd(const char *body)
+{
+    char c[64];
+    nmea_build(body, c, sizeof(c));
+    last_cmd_err = board_gps_write(c, (int)strlen(c));
+    ESP_LOGI(TAG, "%.*s -> %d", (int)strlen(c) - 2, c, last_cmd_err);
+}
+
+// the sky is remembered for a while: after that the module goes back into reset (no current)
+static void standby_end(void *arg) { if (state == GPS_OFF) board_gps_enable(false); }
+
+// a hot start helps only with the right time: the RTC / NTP time goes to the module
+static void inject_time(void)
+{
+    if (!power_time_valid()) return;
+    time_t now = time(NULL);
+    struct tm u;
+    gmtime_r(&now, &u);
+    char b[48];
+    snprintf(b, sizeof(b), "PAIR590,%04d,%02d,%02d,%02d,%02d,%02d", u.tm_year + 1900, u.tm_mon + 1, u.tm_mday,
+             u.tm_hour, u.tm_min, u.tm_sec);
+    cmd(b);
+}
 
 // the last "$..RMC" / "$..GSV" of a chunk of text, cut to fit
 static void keep(const char *t, int n, const char *type, char *out, size_t size)
@@ -44,6 +71,12 @@ void gps_raw(char *rmc, char *gsv, int n)
 {
     strlcpy(rmc, last_rmc, n);
     strlcpy(gsv, last_gsv, n);
+}
+
+void gps_cmd_state(char *ack, int n, int *err)
+{
+    strlcpy(ack, last_ack, n);
+    *err = last_cmd_err;
 }
 
 void gps_stats(uint32_t *reads, uint32_t *empty, uint32_t *errors, int *last, int *code)
@@ -95,6 +128,8 @@ static void task(void *arg)
         state = GPS_ABSENT;
     } else {
         state = GPS_RUNNING;
+        cmd("PAIR002");   // the receiver on (it may be sleeping from the last time)
+        inject_time();
     }
     int64_t last_imu = esp_timer_get_time(), last_nmea = 0, still_since = 0;
     uint32_t seen = 0;
@@ -132,6 +167,13 @@ static void task(void *arg)
                 nmea_feed(&parser, text, n);
                 keep(text, n, "RMC", last_rmc, sizeof(last_rmc));
                 keep(text, n, "GSV", last_gsv, sizeof(last_gsv));
+                for (int i = n - 8; i >= 0; i--)   // the module's answer to a command
+                    if (!strncmp(text + i, "$PAIR001", 8)) {
+                        int k = 0;
+                        while (i + k < n && text[i + k] != '\r' && text[i + k] != '\n' && k < (int)sizeof(last_ack) - 1) { last_ack[k] = text[i + k]; k++; }
+                        last_ack[k] = 0;
+                        break;
+                    }
                 gps_info_t gi = parser.info;
                 if (gi.sentences != seen && gi.fix && gi.course_ok && gi.speed_kmh >= HEADING_MIN_KMH) {
                     heading_course(&head, gi.course, gi.speed_kmh);
@@ -147,7 +189,22 @@ static void task(void *arg)
         vTaskDelay(pdMS_TO_TICKS(IMU_MS));
     }
     board_imu_gyro(false);
-    board_gps_enable(false);
+    if (found) {
+        // the receiver off but the module powered: it keeps the satellites for a quick start
+        cmd("PAIR003");
+        if (!standby_timer) {
+            esp_timer_create_args_t a = {.callback = standby_end, .name = "gps-standby"};
+            esp_timer_create(&a, &standby_timer);
+        }
+        if (standby_timer) {
+            esp_timer_stop(standby_timer);
+            esp_timer_start_once(standby_timer, STANDBY_MIN * 60 * 1000000LL);
+        } else {
+            board_gps_enable(false);
+        }
+    } else {
+        board_gps_enable(false);
+    }
     state = GPS_OFF;
     vTaskDelete(NULL);
 }
@@ -158,7 +215,8 @@ void gps_start(void)
     if (want) return;
     while (state != GPS_OFF) vTaskDelay(pdMS_TO_TICKS(20));   // a previous stop still finishing
     n_reads = n_empty = n_err = last_err = 0;
-    last_rmc[0] = last_gsv[0] = 0;
+    last_rmc[0] = last_gsv[0] = last_ack[0] = 0;
+    if (standby_timer) esp_timer_stop(standby_timer);
     xSemaphoreTake(mtx, portMAX_DELAY);
     nmea_init(&parser);
     heading_init(&head);

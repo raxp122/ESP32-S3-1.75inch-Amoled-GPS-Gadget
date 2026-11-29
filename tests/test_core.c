@@ -398,6 +398,13 @@ static void test_gps(void)
     CHECK(nmea_checksum_ok("$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47"));
     CHECK(!nmea_checksum_ok("$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*48"));
     CHECK(NEAR(nmea_coord("4807.038", "N"), 48.1173, 1e-4));
+    char cmd[40];
+    nmea_build("PAIR002", cmd, sizeof(cmd));
+    CHECK(!strcmp(cmd, "$PAIR002*38\r\n"));
+    nmea_build("PAIR003", cmd, sizeof(cmd));
+    CHECK(!strcmp(cmd, "$PAIR003*39\r\n"));
+    cmd[strlen(cmd) - 2] = 0;
+    CHECK(nmea_checksum_ok(cmd));
     CHECK(NEAR(nmea_coord("01131.000", "W"), -11.516667, 1e-5));
     char s[1024];
     nmea_t p;
