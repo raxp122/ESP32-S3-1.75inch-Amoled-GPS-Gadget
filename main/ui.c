@@ -4,6 +4,7 @@
 #include "board.h"
 #include "gps.h"
 #include "packs.h"
+#include "ota.h"
 #include "power.h"
 #include "settings.h"
 #include "wifi_mgr.h"
@@ -432,7 +433,7 @@ static void power_policy(void)
     bool idle_off = off && now - off_since_us > 60LL * 1000 * 1000;
     // with the GPS on (Map) the Wi-Fi radio, millimetres away, would drown the satellites
     // a download (maps, app packs) goes on in the background with the screen off
-    bool downloading = packs_job() == PACKJ_RUNNING;
+    bool downloading = packs_job() == PACKJ_RUNNING || ota_state() == OTA_DOWNLOADING;
     wifi_mgr_set_suspend((g_set.wifi_save && !downloading && (pendant || idle_off || ambient)) || gps_state() != GPS_OFF);
 }
 

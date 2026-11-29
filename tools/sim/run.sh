@@ -39,6 +39,8 @@ PY
 fi
 # the vector map of a made-up town (tools/sim/sample.amv, from sample_map.py + make_vector.py)
 mkdir -p obj/maps && cp sample.amv obj/maps/ && cp sample_catalog.txt obj/maps/catalog.txt
+# an incomplete download (Settings › Maps lists it, the area list shows its percentage)
+head -c 1500000 sample.amv > obj/maps/europe-malta.amv.part 2>/dev/null; printf "Malta \302\267 Malta" > obj/maps/europe-malta.amv.txt
 gcc $CFLAGS -I$M -I$M/apps -DMAPS_DIR=\"obj/maps\" $SRC stubs.c sim_main.c obj/liblvgl.a -lm -o obj/sim
 rm -f out/*.ppm out/*.png
 ./obj/sim

@@ -64,7 +64,7 @@ static menu_item_t items[3][MAX_ITEMS];
 static const char *names[3][MAX_ITEMS];
 static int entry_of[MAX_ITEMS];                 // depth 2: item -> catalog entry
 static menu_t menus[3] = {{S_MAPS_CONTINENT}, {S_MAPS_COUNTRY}, {S_MAPS_AREA}};
-static char sizes[MAX_ITEMS][16];
+static char sizes[MAX_ITEMS][32];
 static int depth_now;
 static kb_arg_t kb;
 
@@ -82,15 +82,33 @@ static void s_search(void)
 }
 
 static void v_search(char *b, int n) { snprintf(b, n, "%s", filter[depth_now][0] ? filter[depth_now] : T(S_MAPS_ALL)); }
+static void area_state(const map_entry_t *e, char *b, int n);
 static void v_size(char *b, int n)
 {
     menu_t *m = &menus[depth_now];
+    if (m->sel >= 2 && m->sel < m->count) area_state(&entries[entry_of[m->sel]], sizes[m->sel], sizeof(sizes[m->sel]));
     snprintf(b, n, "%s", m->sel >= 2 && m->sel < m->count ? sizes[m->sel] : "");
 }
 static void s_pick(void)
 {
     menu_t *m = &menus[depth_now];
     if (depth_now < 2 && m->sel >= 2) chosen[depth_now] = names[depth_now][m->sel];
+}
+
+// an area of the catalog: being downloaded, installed, incomplete or its size
+static void area_state(const map_entry_t *e, char *b, int n)
+{
+    char p[150];
+    snprintf(p, sizeof(p), MAPS_DIR "/%s", e->file);
+    struct stat st;
+    if (!strcmp(packs_fetch_path(), p)) { snprintf(b, n, T(S_MAPS_DOWNLOADING), packs_progress()); return; }
+    if (stat(p, &st) == 0) { snprintf(b, n, "%s", T(S_MAPS_INSTALLED)); return; }
+    strlcat(p, ".part", sizeof(p));
+    if (stat(p, &st) == 0 && e->bytes) {
+        snprintf(b, n, T(S_MAPS_PARTIAL_PCT), (int)((uint64_t)st.st_size * 100 / e->bytes));
+        return;
+    }
+    fmt_bytes(e->bytes, b, n);
 }
 
 static bool seen_before(const char **list, int n, const char *s)
@@ -120,7 +138,7 @@ static void build(int d)
         if (!text_match(name, filter[d]) || (d < 2 && seen_before(names[d] + 2, n - 2, name))) continue;
         names[d][n] = name;
         sizes[n][0] = 0;
-        if (d == 2) { fmt_bytes(e->bytes, sizes[n], sizeof(sizes[n])); entry_of[n] = i; }
+        if (d == 2) { area_state(e, sizes[n], sizeof(sizes[n])); entry_of[n] = i; }
         it[n] = (menu_item_t){.icon = d == 2 ? IC_PIN : IC_GLOBE, .str = -1, .text = name, .value = d == 2 ? v_size : NULL,
                               .select = s_pick, .open = d < 2 ? &scr_maps_browse : &scr_maps_get,
                               .arg = d < 2 ? (void *)(intptr_t)(d + 1) : (void *)&entries[i]};
@@ -182,7 +200,11 @@ static void g_update(void)
     sd_space(&t, &f);
     char part[150];
     snprintf(part, sizeof(part), "%s.part", p);
-    if (!strcmp(packs_fetch_path(), p)) snprintf(b, sizeof(b), T(S_MAPS_DOWNLOADING), packs_progress());
+    if (!strcmp(packs_fetch_path(), p)) {
+        int n = snprintf(b, sizeof(b), T(S_MAPS_DOWNLOADING), packs_progress());
+        if (packs_speed_kbs() && n > 0 && n < (int)sizeof(b))
+            snprintf(b + n, sizeof(b) - n, "\n%d KB/s", packs_speed_kbs());
+    }
     else if (have) snprintf(b, sizeof(b), "%s", T(S_MAPS_INSTALLED));
     else if (stat(part, &st) == 0) snprintf(b, sizeof(b), "%s", T(S_MAPS_TAP_RESUME));
     else if (f < area->bytes + 20000000ULL) snprintf(b, sizeof(b), "%s", T(S_MAPS_NO_SPACE));
@@ -240,7 +262,8 @@ const screen_t scr_maps_get = {"maps-get", g_enter, NULL, g_event, g_tick, 0};
 static menu_item_t top[4 + MAX_INST];
 static int inst_base;      // the index of the first installed map
 static bool shown_dl;      // a download was listed: rescan when it ends
-static char inst_name[MAX_INST][48], inst_file[MAX_INST][64], inst_size[MAX_INST][16];
+static char inst_name[MAX_INST][48], inst_file[MAX_INST][64], inst_size[MAX_INST][40];
+static bool inst_part[MAX_INST];   // an incomplete download (<file>.part)
 static menu_t top_menu = {S_SET_MAPS, top, 0, 0};
 
 static void v_inst(char *b, int n)
@@ -254,7 +277,7 @@ static void s_delete(void)
     int k = top_menu.sel - inst_base;
     if (k < 0 || k >= MAX_INST) return;
     char p[160];
-    snprintf(p, sizeof(p), MAPS_DIR "/%s", inst_file[k]);
+    snprintf(p, sizeof(p), MAPS_DIR "/%s%s", inst_file[k], inst_part[k] ? ".part" : "");
     remove(p);
     snprintf(p, sizeof(p), MAPS_DIR "/%s.txt", inst_file[k]);
     remove(p);
@@ -262,7 +285,12 @@ static void s_delete(void)
     ui_rebuild();
 }
 
-static void v_dl(char *b, int n) { snprintf(b, n, "%d%%", packs_progress()); }
+static void v_dl(char *b, int n)
+{
+    int s = packs_speed_kbs();
+    if (s) snprintf(b, n, "%d%% \xC2\xB7 %d KB/s", packs_progress(), s);
+    else snprintf(b, n, "%d%%", packs_progress());
+}
 
 static bool is_map_download(void)
 {
@@ -285,14 +313,25 @@ static void scan(void)
     int k = 0;
     while (d && (e = readdir(d)) && k < MAX_INST) {
         size_t l = strlen(e->d_name);
-        if (l < 5 || strcasecmp(e->d_name + l - 4, ".amv")) continue;
-        strlcpy(inst_file[k], e->d_name, sizeof(inst_file[k]));
+        bool part = l > 9 && !strcasecmp(e->d_name + l - 9, ".amv.part");
+        if (!part && (l < 5 || strcasecmp(e->d_name + l - 4, ".amv"))) continue;
         char p[160];
         snprintf(p, sizeof(p), MAPS_DIR "/%s", e->d_name);
+        if (part) {   // the one downloading now is already on top
+            char run[160];
+            snprintf(run, sizeof(run), "%s.part", packs_fetch_path());
+            if (!strcmp(p, run)) continue;
+        }
+        strlcpy(inst_file[k], e->d_name, sizeof(inst_file[k]));
+        if (part) inst_file[k][l - 5] = 0;   // the map file name, without .part
+        inst_part[k] = part;
         struct stat st;
-        fmt_bytes(stat(p, &st) == 0 ? (uint64_t)st.st_size : 0, inst_size[k], sizeof(inst_size[k]));
-        strlcpy(inst_name[k], e->d_name, sizeof(inst_name[k]));
-        snprintf(p, sizeof(p), MAPS_DIR "/%s.txt", e->d_name);
+        char sz[16];
+        fmt_bytes(stat(p, &st) == 0 ? (uint64_t)st.st_size : 0, sz, sizeof(sz));
+        if (part) snprintf(inst_size[k], sizeof(inst_size[k]), T(S_MAPS_PARTIAL), sz);
+        else strlcpy(inst_size[k], sz, sizeof(inst_size[k]));
+        strlcpy(inst_name[k], inst_file[k], sizeof(inst_name[k]));
+        snprintf(p, sizeof(p), MAPS_DIR "/%s.txt", inst_file[k]);
         FILE *f = fopen(p, "r");
         if (f) {
             size_t r = fread(inst_name[k], 1, sizeof(inst_name[k]) - 1, f);

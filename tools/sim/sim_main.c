@@ -350,6 +350,11 @@ int main(int argc, char **argv)
     ui_push(&scr_maps, NULL);
     run(300);
     shot("56_maps_settings");
+    ev(EV_DIAL_CW, 400, 200); ev(EV_DIAL_CW, 400, 200);   // down the list: the incomplete map
+    run(600);
+    shot("56b_maps_settings_partial");
+    ev(EV_DIAL_CCW, 400, 200); ev(EV_DIAL_CCW, 400, 200);
+    run(600);
     ev(EV_TAP, SCR_C, SCR_C);          // download maps: the continents
     run(500);
     ev(EV_DIAL_CW, 400, 200); ev(EV_DIAL_CW, 400, 200);
@@ -371,6 +376,13 @@ int main(int argc, char **argv)
     shot("59c_maps_settings_downloading");
     ev(EV_BOOT_CLICK, 0, 0);
     sim_dl_path[0] = 0;
+
+    // Info: the last restart, a crash during a download
+    ui_push(&scr_info, NULL);
+    run(300);
+    for (int i = 0; i < 12; i++) ev(EV_DIAL_CW, 400, 200);
+    shot("60_info_restart");
+    ev(EV_BOOT_CLICK, 0, 0);
 
     // battery under the power-off threshold: the 30 s warning
     g_set.battery_off_pct = 20;

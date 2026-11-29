@@ -4,6 +4,8 @@
 #include "power.h"
 #include "media.h"
 #include "ota.h"
+#include "packs.h"
+#include "esp_system.h"
 #include "sd.h"
 #include "settings.h"
 #include "wifi_mgr.h"
@@ -45,6 +47,23 @@ static void v_uptime(char *b, int n)
     snprintf(b, n, "%lldh %02lldm", s / 3600, (s / 60) % 60);
 }
 
+static void v_restart(char *b, int n)
+{
+    esp_reset_reason_t r = esp_reset_reason();
+    char why[48];
+    switch (r) {
+    case ESP_RST_POWERON: snprintf(why, sizeof(why), "%s", T(S_RST_POWERON)); break;
+    case ESP_RST_SW: case ESP_RST_DEEPSLEEP: snprintf(why, sizeof(why), "%s", T(S_RST_RESTART)); break;
+    case ESP_RST_PANIC: snprintf(why, sizeof(why), "%s", T(S_RST_CRASH)); break;
+    case ESP_RST_INT_WDT: case ESP_RST_TASK_WDT: case ESP_RST_WDT: snprintf(why, sizeof(why), "%s", T(S_RST_WATCHDOG)); break;
+    case ESP_RST_BROWNOUT: snprintf(why, sizeof(why), "%s", T(S_RST_BROWNOUT)); break;
+    default: snprintf(why, sizeof(why), T(S_RST_OTHER), (int)r); break;
+    }
+    int p, h;
+    if (r != ESP_RST_POWERON && packs_crumb(&p, &h)) snprintf(b, n, T(S_RST_DURING_DL), why, p, h);
+    else snprintf(b, n, "%s", why);
+}
+
 static const menu_item_t items[] = {
     {IC_BAT_FULL, S_INFO_BATTERY, NULL, v_battery},
     {IC_BOLT, S_INFO_POWER, NULL, v_power},
@@ -55,6 +74,7 @@ static const menu_item_t items[] = {
     {IC_GEM, S_INFO_VERSION, NULL, v_version},
     {IC_CHIP, S_INFO_MEMORY, NULL, v_mem},
     {IC_HOURGLASS, S_INFO_UPTIME, NULL, v_uptime},
+    {IC_CHIP, S_INFO_RESTART, NULL, v_restart},
 };
 static menu_t info_menu = {S_APP_INFO, items, sizeof(items) / sizeof(items[0]), 0};
 
