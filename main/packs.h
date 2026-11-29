@@ -27,3 +27,6 @@ void        packs_path(const char *name, const char *file, char *out, int n);
 void        packs_fetch(const char *url, const char *path, const char *label);
 const char *packs_fetch_path(void);    // the file being downloaded, "" when none
 const char *packs_fetch_label(void);
+// the device restarted during a download (crash, hang, voltage drop): how far it had got and
+// the lowest free internal RAM seen; false when the last boot was not in a download
+bool        packs_crumb(int *progress_pct, int *heap_min_kb);

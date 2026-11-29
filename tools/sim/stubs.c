@@ -1,3 +1,4 @@
+#include "esp_system.h"
 // stubs.c - fake hardware for the simulator: battery, Wi-Fi, OTA, microSD and media are
 // plain variables the scenes in sim_main.c can set.
 #include <stdio.h>
@@ -233,6 +234,8 @@ const char *packs_fetch_path(void) { return sim_dl_path; }
 const char *packs_fetch_label(void) { return sim_dl_label; }
 pack_job_t packs_job(void) { return sim_dl_path[0] ? PACKJ_RUNNING : sim_job; }
 int packs_progress(void) { return 42; }
+esp_reset_reason_t esp_reset_reason(void) { return ESP_RST_PANIC; }   // shows the download crumb
+bool packs_crumb(int *p, int *h) { *p = 37; *h = 21; return true; }
 int packs_speed_kbs(void) { return sim_dl_path[0] ? 412 : 0; }
 const char *packs_error(void) { return ""; }
 

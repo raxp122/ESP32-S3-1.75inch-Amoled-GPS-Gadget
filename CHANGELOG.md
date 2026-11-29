@@ -5,6 +5,14 @@ number of the published release (`0.1.<build>`).
 
 ## Next
 
+- Downloads: the file is synced to the microSD every MB, so after a crash or a power off it
+  resumes from there (before, the size of an unclosed file stayed at zero). The download task
+  has a bigger stack for the TLS handshakes of the retries, and the DMA buffer is used only
+  with plenty of internal RAM left.
+- Settings › Maps lists incomplete downloads (name and size) and deletes them. The area list
+  shows "Installed", "Incomplete · N%" or the download in progress.
+- Info › Last restart: power on, normal restart, crash, hang or voltage drop. After a restart
+  during a download it adds how far the download got and the lowest free RAM.
 - Downloads: map files are written to the microSD from internal DMA memory in 16 KB blocks
   (from PSRAM the card got them one sector at a time) and the speed in KB/s is shown next to the
   percentage. Firmware updates also keep the Wi-Fi on with the screen off and run without Wi-Fi
