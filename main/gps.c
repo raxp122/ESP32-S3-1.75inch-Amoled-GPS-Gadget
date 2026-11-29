@@ -223,7 +223,7 @@ void gps_start(void)
     xSemaphoreGive(mtx);
     want = true;
     state = GPS_STARTING;
-    if (xTaskCreatePinnedToCore(task, "gps", 4096, NULL, 3, NULL, 0) != pdPASS) { want = false; state = GPS_OFF; }
+    if (xTaskCreatePinnedToCore(task, "gps", 6144, NULL, 3, NULL, 0) != pdPASS) { want = false; state = GPS_OFF; }
 }
 
 void gps_stop(void) { want = false; }
