@@ -5,6 +5,8 @@ number of the published release (`0.1.<build>`).
 
 ## Next
 
+- GPS details: the last raw RMC and GSV sentences, to see what the module says while it
+  finds no satellites.
 - GPS: the length is read now; the data request failed (steps 3/4). Like Waveshare's example:
   a 100 ms pause before the request as well, always the whole length the module announced (into
   a bigger buffer), retries; the details page also shows the announced length.

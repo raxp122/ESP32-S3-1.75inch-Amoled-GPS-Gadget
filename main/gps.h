@@ -24,3 +24,5 @@ heading_quality_t gps_heading_quality(void);
 // failed step (see board_gps_read)
 // code: esp_err_t of the last failure (timeout: the module held the bus, fail: it refused)
 void        gps_stats(uint32_t *reads, uint32_t *empty, uint32_t *errors, int *last, int *code);
+// the last RMC and GSV sentences as they came (diagnostics)
+void        gps_raw(char *rmc, char *gsv, int n);

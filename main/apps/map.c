@@ -261,6 +261,8 @@ static void v_utc(char *b, int n)
     else snprintf(b, n, "-");
 }
 static void v_msgs(char *b, int n) { refresh(); snprintf(b, n, "%u  (%u %s)", (unsigned)gi.sentences, (unsigned)gi.bad, T(S_GPS_BAD)); }
+static void v_rmc(char *b, int n) { char r[48], g[48]; gps_raw(r, g, sizeof(r)); snprintf(b, n, "%s", r[0] ? r : "-"); }
+static void v_gsv(char *b, int n) { char r[48], g[48]; gps_raw(r, g, sizeof(r)); snprintf(b, n, "%s", g[0] ? g : "-"); }
 static void v_link(char *b, int n)
 {
     uint32_t r, e, err;
@@ -283,6 +285,8 @@ static const menu_item_t info_items[] = {
     {IC_CLOCK, S_GPS_UTC, NULL, v_utc},
     {IC_CHIP, S_GPS_MSGS, NULL, v_msgs},
     {IC_CHIP, S_GPS_LINK, NULL, v_link},
+    {IC_CHIP, -1, "RMC", v_rmc},
+    {IC_CHIP, -1, "GSV", v_gsv},
 };
-static menu_t info_menu = {S_APP_MAP, info_items, 10, 0};
+static menu_t info_menu = {S_APP_MAP, info_items, 12, 0};
 MENU_SCREEN(scr_gps_info, "gps-info", &info_menu);

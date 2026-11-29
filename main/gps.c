@@ -26,6 +26,25 @@ static char text[NMEA_MAX];
 static volatile int64_t last_course_us;
 static volatile uint32_t n_reads, n_empty, n_err, last_err;   // diagnostics for the details page
 static volatile int last_code;
+static char last_rmc[48], last_gsv[48];   // raw sentences for the details page
+
+// the last "$..RMC" / "$..GSV" of a chunk of text, cut to fit
+static void keep(const char *t, int n, const char *type, char *out, size_t size)
+{
+    for (int i = n - 6; i >= 0; i--) {
+        if (t[i] != '$' || strncmp(t + i + 3, type, 3)) continue;
+        size_t k = 0;
+        while (i + (int)k < n && t[i + k] != '\r' && t[i + k] != '\n' && k < size - 1) { out[k] = t[i + k]; k++; }
+        out[k] = 0;
+        return;
+    }
+}
+
+void gps_raw(char *rmc, char *gsv, int n)
+{
+    strlcpy(rmc, last_rmc, n);
+    strlcpy(gsv, last_gsv, n);
+}
 
 void gps_stats(uint32_t *reads, uint32_t *empty, uint32_t *errors, int *last, int *code)
 {
@@ -111,6 +130,8 @@ static void task(void *arg)
             if (n > 0) {
                 xSemaphoreTake(mtx, portMAX_DELAY);
                 nmea_feed(&parser, text, n);
+                keep(text, n, "RMC", last_rmc, sizeof(last_rmc));
+                keep(text, n, "GSV", last_gsv, sizeof(last_gsv));
                 gps_info_t gi = parser.info;
                 if (gi.sentences != seen && gi.fix && gi.course_ok && gi.speed_kmh >= HEADING_MIN_KMH) {
                     heading_course(&head, gi.course, gi.speed_kmh);
@@ -137,6 +158,7 @@ void gps_start(void)
     if (want) return;
     while (state != GPS_OFF) vTaskDelay(pdMS_TO_TICKS(20));   // a previous stop still finishing
     n_reads = n_empty = n_err = last_err = 0;
+    last_rmc[0] = last_gsv[0] = 0;
     xSemaphoreTake(mtx, portMAX_DELAY);
     nmea_init(&parser);
     heading_init(&head);
