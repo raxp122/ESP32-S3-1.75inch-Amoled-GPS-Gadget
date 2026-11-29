@@ -9,6 +9,7 @@
 // Bezel: zoom (clockwise in, anticlockwise out). Tap: details. Long press: north up / direction
 // up. BOOT leaves (the GPS goes back to sleep). The battery is shown at the top.
 #include "ui.h"
+#include "board.h"
 #include "core.h"
 #include "gps.h"
 #include "media.h"
@@ -268,7 +269,7 @@ static void v_link(char *b, int n)
     const char *st = gps_state() == GPS_ABSENT ? "absent" : gps_state() == GPS_RUNNING ? "on" : "...";
     // the failing step and how: t = timeout (the module held the bus), n = refused (NACK)
     const char *how = !err ? "" : code == 0x107 ? "t" : code == -1 || code == 0x103 || code == 0x108 ? "n" : "?";
-    snprintf(b, n, "%s  %u/%u/%u  #%d%s", st, (unsigned)r, (unsigned)e, (unsigned)err, last, how);
+    snprintf(b, n, "%s  %u/%u/%u  #%d%s  %uB", st, (unsigned)r, (unsigned)e, (unsigned)err, last, how, (unsigned)board_gps_last_len());
 }
 
 static const menu_item_t info_items[] = {

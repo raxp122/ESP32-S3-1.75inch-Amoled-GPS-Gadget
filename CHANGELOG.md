@@ -5,6 +5,9 @@ number of the published release (`0.1.<build>`).
 
 ## Next
 
+- GPS: the length is read now; the data request failed (steps 3/4). Like Waveshare's example:
+  a 100 ms pause before the request as well, always the whole length the module announced (into
+  a bigger buffer), retries; the details page also shows the announced length.
 - GPS: every transfer on the shared I2C bus takes a lock now, and the GPS keeps it for its whole
   exchange (command, ~100 ms, answer), so the touch and the other chips no longer talk in the
   middle of it (Waveshare's example has the bus to itself; the answer kept failing at step 2).

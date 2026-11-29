@@ -251,3 +251,4 @@ void gps_get(gps_info_t *g, float *heading)
 
 void board_i2c_lock(void) {}
 void board_i2c_unlock(void) {}
+uint32_t board_gps_last_len(void) { return 0; }
