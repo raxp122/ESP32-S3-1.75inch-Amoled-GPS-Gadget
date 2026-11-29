@@ -5,6 +5,9 @@ number of the published release (`0.1.<build>`).
 
 ## Next
 
+- GPS: the Wi-Fi is suspended while the GPS is on (its radio sits millimetres away). Satellites
+  in view are counted over all constellations, and the strongest signal (dB-Hz) is shown in the
+  details and in the diagnostics QR.
 - GPS: closing the Map puts the receiver to sleep ($PAIR003) instead of resetting the module,
   for 30 minutes: it keeps the satellites and the next start is quick; then reset as before. On
   start the receiver is woken ($PAIR002) and given the time from the RTC / NTP ($PAIR590).

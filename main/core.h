@@ -126,14 +126,15 @@ typedef struct {
     float    speed_kmh;           // RMC
     float    course;              // degrees from north, clockwise (RMC); valid when course_ok
     bool     course_ok;
-    uint8_t  sats_used, sats_view;
+    uint8_t  sats_used, sats_view;   // view: all constellations, from the GSV of the last second
+    uint8_t  snr_max;             // the strongest satellite of the last second, dB-Hz (0: none heard)
     bool     time_ok, date_ok;
     uint8_t  hh, mm, ss, day, mon;
     uint16_t year;
     uint32_t sentences, bad;      // valid sentences, bad checksums
 } gps_info_t;
 
-typedef struct { gps_info_t info; char buf[120]; uint8_t n; bool in_line; } nmea_t;
+typedef struct { gps_info_t info; char buf[120]; uint8_t n; bool in_line; uint16_t acc_view; uint8_t acc_snr; } nmea_t;
 
 void   nmea_init(nmea_t *p);
 void   nmea_feed(nmea_t *p, const char *data, size_t len);   // any chunks, noise in between is skipped

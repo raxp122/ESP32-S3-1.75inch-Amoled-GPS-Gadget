@@ -369,6 +369,11 @@ static void nmea_line(nmea_t *p, char *s)
     const char *type = f[0] + 2;   // GPRMC, GNRMC...: the talker does not matter
     g->sentences++;
     if (!strcmp(type, "RMC") && n >= 10) {
+        // one second of GSV is complete: satellites in view and the strongest signal
+        g->sats_view = (uint8_t)(p->acc_view > 255 ? 255 : p->acc_view);
+        g->snr_max = p->acc_snr;
+        p->acc_view = 0;
+        p->acc_snr = 0;
         nmea_time(f[1], g);
         bool valid = f[2][0] == 'A';
         if (valid && f[3][0] && f[5][0]) {
@@ -399,9 +404,12 @@ static void nmea_line(nmea_t *p, char *s)
             g->fix = false;
         }
     } else if (!strcmp(type, "GSV") && n >= 4) {
-        int in_view = atoi(f[3]);
-        if (atoi(f[2]) == 1) g->sats_view = 0;   // first message of a cycle
-        if (in_view > g->sats_view) g->sats_view = (uint8_t)(in_view > 255 ? 255 : in_view);
+        // the first message of each constellation (GP, GL, GA, GB...) gives its count
+        if (atoi(f[2]) == 1) p->acc_view += (uint16_t)atoi(f[3]);
+        for (int k = 4; k + 3 < n; k += 4) {   // satellites: id, elevation, azimuth, signal
+            int snr = f[k + 3][0] ? atoi(f[k + 3]) : 0;
+            if (snr > p->acc_snr && snr < 100) p->acc_snr = (uint8_t)snr;
+        }
     }
 }
 
