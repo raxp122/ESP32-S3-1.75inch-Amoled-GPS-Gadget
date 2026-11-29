@@ -3,6 +3,7 @@
 #include "ui.h"
 #include "board.h"
 #include "gps.h"
+#include "packs.h"
 #include "power.h"
 #include "settings.h"
 #include "wifi_mgr.h"
@@ -430,7 +431,9 @@ static void power_policy(void)
     // pages that use it (upload, Wi-Fi, updates) have the screen on and bring it back
     bool idle_off = off && now - off_since_us > 60LL * 1000 * 1000;
     // with the GPS on (Map) the Wi-Fi radio, millimetres away, would drown the satellites
-    wifi_mgr_set_suspend((g_set.wifi_save && (pendant || idle_off || ambient)) || gps_state() != GPS_OFF);
+    // a download (maps, app packs) goes on in the background with the screen off
+    bool downloading = packs_job() == PACKJ_RUNNING;
+    wifi_mgr_set_suspend((g_set.wifi_save && !downloading && (pendant || idle_off || ambient)) || gps_state() != GPS_OFF);
 }
 
 static void tick_cb(lv_timer_t *t)

@@ -223,8 +223,15 @@ bool media_decode(const uint8_t *j, int len, uint16_t *out, int w, int h)
 void packs_path(const char *name, const char *file, char *out, int n) { snprintf(out, n, "obj/packs/%s/%s", name, file); }
 bool packs_ready(const char *name, const char *version) { return sim_packs; }
 void packs_install(const char *name, const char *version) { sim_job = PACKJ_RUNNING; }
-void packs_fetch(const char *url, const char *path) { sim_job = PACKJ_DONE; }   // the catalog is already there
-pack_job_t packs_job(void) { return sim_job; }
+char sim_dl_path[128], sim_dl_label[64];   // a map "downloading" (scenes)
+void packs_fetch(const char *url, const char *path, const char *label)
+{
+    if (label) { snprintf(sim_dl_path, sizeof(sim_dl_path), "%s", path); snprintf(sim_dl_label, sizeof(sim_dl_label), "%s", label); }
+    else sim_job = PACKJ_DONE;   // the catalog is already there
+}
+const char *packs_fetch_path(void) { return sim_dl_path; }
+const char *packs_fetch_label(void) { return sim_dl_label; }
+pack_job_t packs_job(void) { return sim_dl_path[0] ? PACKJ_RUNNING : sim_job; }
 int packs_progress(void) { return 42; }
 const char *packs_error(void) { return ""; }
 

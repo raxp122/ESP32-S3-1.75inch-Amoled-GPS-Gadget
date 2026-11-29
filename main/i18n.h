@@ -233,6 +233,9 @@ typedef enum {
     S_MAPS_INSTALLED,
     S_MAPS_NO_SPACE,
     S_MAPS_TAP_DOWNLOAD,
+    S_MAPS_DONE_TOAST,
+    S_MAPS_TAP_RESUME,
+    S_MAPS_IN_PROGRESS,
     S_COUNT
 } str_t;
 

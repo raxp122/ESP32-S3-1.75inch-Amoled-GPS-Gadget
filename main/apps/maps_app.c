@@ -139,7 +139,7 @@ static void b_enter(lv_obj_t *root, void *arg)
         // while it comes (or without internet)
         load_catalog();
         cat_loading = true;
-        packs_fetch(MAPS_URL "catalog.txt", CATALOG);
+        packs_fetch(MAPS_URL "catalog.txt", CATALOG, NULL);
     }
     build(depth_now);
     scr_menu.enter(root, &menus[depth_now]);
@@ -165,8 +165,6 @@ const screen_t scr_maps_browse = {"maps-browse", b_enter, b_leave, b_event, b_ti
 
 static map_entry_t *area;
 static lv_obj_t *g_title, *g_info, *g_state;
-static bool g_started;
-
 static void path_of(const map_entry_t *e, char *b, int n) { snprintf(b, n, MAPS_DIR "/%s", e->file); }
 
 static void g_update(void)
@@ -182,10 +180,11 @@ static void g_update(void)
     bool have = stat(p, &st) == 0;
     uint64_t t = 0, f = 0;
     sd_space(&t, &f);
-    pack_job_t j = packs_job();
-    if (g_started && j == PACKJ_RUNNING) snprintf(b, sizeof(b), T(S_MAPS_DOWNLOADING), packs_progress());
-    else if (g_started && j == PACKJ_FAILED) snprintf(b, sizeof(b), "%s", packs_error());
+    char part[150];
+    snprintf(part, sizeof(part), "%s.part", p);
+    if (!strcmp(packs_fetch_path(), p)) snprintf(b, sizeof(b), T(S_MAPS_DOWNLOADING), packs_progress());
     else if (have) snprintf(b, sizeof(b), "%s", T(S_MAPS_INSTALLED));
+    else if (stat(part, &st) == 0) snprintf(b, sizeof(b), "%s", T(S_MAPS_TAP_RESUME));
     else if (f < area->bytes + 20000000ULL) snprintf(b, sizeof(b), "%s", T(S_MAPS_NO_SPACE));
     else snprintf(b, sizeof(b), "%s", T(S_MAPS_TAP_DOWNLOAD));
     ui_set_text(g_state, b);
@@ -194,7 +193,6 @@ static void g_update(void)
 static void g_enter(lv_obj_t *root, void *arg)
 {
     area = arg;
-    g_started = false;
     char b[96];
     snprintf(b, sizeof(b), "%s \xC2\xB7 %s", area->country, area->area);
     g_title = ui_label(root, &font_m, C_TEXT, b);
@@ -213,18 +211,8 @@ static void g_enter(lv_obj_t *root, void *arg)
     g_update();
 }
 
-static void g_tick(void)
-{
-    if (g_started && packs_job() == PACKJ_DONE) {
-        g_started = false;
-        char p[160];
-        snprintf(p, sizeof(p), MAPS_DIR "/%s.txt", area->file);   // the name for the installed list
-        FILE *f = fopen(p, "w");
-        if (f) { fprintf(f, "%s \xC2\xB7 %s", area->country, area->area); fclose(f); }
-        ui_toast(T(S_MAPS_INSTALLED));
-    }
-    g_update();
-}
+// the download goes on in the background (packs.c writes the name file and shows a toast)
+static void g_tick(void) { g_update(); }
 
 static bool g_event(ev_t e, int x, int y)
 {
@@ -237,8 +225,9 @@ static bool g_event(ev_t e, int x, int y)
     if (packs_job() == PACKJ_RUNNING || stat(p, &st) == 0 || f < area->bytes + 20000000ULL) return true;
     char url[200];
     snprintf(url, sizeof(url), MAPS_URL "%s", area->file);
-    packs_fetch(url, p);
-    g_started = true;
+    char label[64];
+    snprintf(label, sizeof(label), "%s \xC2\xB7 %s", area->country, area->area);
+    packs_fetch(url, p, label);
     g_update();
     return true;
 }
@@ -248,19 +237,21 @@ const screen_t scr_maps_get = {"maps-get", g_enter, NULL, g_event, g_tick, 0};
 /* ---------------- Settings › Maps: download, free space, installed maps ---------------- */
 
 #define MAX_INST 16
-static menu_item_t top[3 + MAX_INST];
+static menu_item_t top[4 + MAX_INST];
+static int inst_base;      // the index of the first installed map
+static bool shown_dl;      // a download was listed: rescan when it ends
 static char inst_name[MAX_INST][48], inst_file[MAX_INST][64], inst_size[MAX_INST][16];
 static menu_t top_menu = {S_SET_MAPS, top, 0, 0};
 
 static void v_inst(char *b, int n)
 {
-    int k = top_menu.sel - 2;
+    int k = top_menu.sel - inst_base;
     snprintf(b, n, "%s", k >= 0 && k < MAX_INST ? inst_size[k] : "");
 }
 
 static void s_delete(void)
 {
-    int k = top_menu.sel - 2;
+    int k = top_menu.sel - inst_base;
     if (k < 0 || k >= MAX_INST) return;
     char p[160];
     snprintf(p, sizeof(p), MAPS_DIR "/%s", inst_file[k]);
@@ -271,11 +262,24 @@ static void s_delete(void)
     ui_rebuild();
 }
 
+static void v_dl(char *b, int n) { snprintf(b, n, "%d%%", packs_progress()); }
+
+static bool is_map_download(void)
+{
+    const char *p = packs_fetch_path();
+    size_t l = strlen(p);
+    return l > 4 && !strcasecmp(p + l - 4, ".amv");
+}
+
 static void scan(void)
 {
     int n = 0;
+    shown_dl = is_map_download();
+    if (shown_dl)
+        top[n++] = (menu_item_t){.icon = IC_DOWNLOAD, .str = -1, .text = packs_fetch_label(), .value = v_dl};
     top[n++] = (menu_item_t){.icon = IC_DOWNLOAD, .str = S_MAPS_DOWNLOAD, .open = &scr_maps_browse, .arg = (void *)0};
     top[n++] = (menu_item_t){.icon = IC_SD, .str = S_MAPS_FREE, .value = free_space};
+    inst_base = n;
     DIR *d = opendir(MAPS_DIR);
     struct dirent *e;
     int k = 0;
@@ -306,6 +310,10 @@ static void scan(void)
 static void m_enter(lv_obj_t *root, void *arg) { scan(); scr_menu.enter(root, &top_menu); }
 static void m_leave(void) { scr_menu.leave(); }
 static bool m_event(ev_t e, int x, int y) { return scr_menu.event(e, x, y); }
-static void m_tick(void) { scr_menu.tick(); }
+static void m_tick(void)
+{
+    if (shown_dl != is_map_download()) { ui_rebuild(); return; }   // started or finished
+    scr_menu.tick();
+}
 
 const screen_t scr_maps = {"maps", m_enter, m_leave, m_event, m_tick, 0};
