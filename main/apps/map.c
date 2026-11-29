@@ -248,7 +248,7 @@ static void v_head(char *b, int n)
     if (gh < 0) { snprintf(b, n, "%s", T(S_MAP_WALK_SHORT)); return; }
     snprintf(b, n, "%d\xC2\xB0  \xC2\xB7  %s", (int)lroundf(gh) % 360, T(gps_heading_quality() == HEADING_GOOD ? S_MAP_CALIBRATED : S_MAP_STALE));
 }
-static void v_sats(char *b, int n) { refresh(); snprintf(b, n, "%d / %d", gi.sats_used, gi.sats_view); }
+static void v_sats(char *b, int n) { refresh(); snprintf(b, n, "%d / %d  \xC2\xB7  %d dB-Hz", gi.sats_used, gi.sats_view, gi.snr_max); }
 static void v_acc(char *b, int n)
 {
     refresh();
@@ -309,9 +309,9 @@ static void q_enter(lv_obj_t *root, void *arg)
     gps_cmd_state(ack, sizeof(ack), &cerr);
     snprintf(t, sizeof(t),
              "AmuletOS %s GPS\nstate %d reads %u empty %u err %u last #%d code 0x%x len %u\n"
-             "fix %d sats %d/%d hdop %.1f msgs %u bad %u\nheading %.0f q %d\ncmd %d %s\n%s\n%s",
+             "fix %d sats %d/%d snr %d hdop %.1f msgs %u bad %u\nheading %.0f q %d\ncmd %d %s\n%s\n%s",
              ota_current(), (int)gps_state(), (unsigned)r, (unsigned)e, (unsigned)err, last, (unsigned)code,
-             (unsigned)board_gps_last_len(), g.fix, g.sats_used, g.sats_view, g.hdop, (unsigned)g.sentences,
+             (unsigned)board_gps_last_len(), g.fix, g.sats_used, g.sats_view, g.snr_max, g.hdop, (unsigned)g.sentences,
              (unsigned)g.bad, h, (int)gps_heading_quality(), cerr, ack, rmc, gsv);
     lv_obj_t *box = lv_obj_create(root);
     lv_obj_remove_style_all(box);

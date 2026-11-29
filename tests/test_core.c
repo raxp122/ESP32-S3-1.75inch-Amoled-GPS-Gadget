@@ -416,7 +416,19 @@ static void test_gps(void)
     nmea_put(s, "GNRMC,101530.000,V,,,,,,,231126,,,N");
     nmea_init(&p);
     nmea_feed(&p, s, strlen(s));
-    CHECK(!p.info.fix && p.info.sats_view == 7 && p.info.sentences == 4);
+    CHECK(!p.info.fix && p.info.sats_view == 7 && p.info.sentences == 4 && p.info.snr_max == 0);
+    // two constellations with signals: counts add up, the strongest signal is kept
+    s[0] = 0;
+    nmea_put(s, "GPGSV,1,1,03,01,40,083,32,02,17,308,,03,13,172,41,1");
+    nmea_put(s, "GLGSV,1,1,02,65,40,083,28,66,17,308,19,1");
+    nmea_put(s, "GNRMC,101530.000,V,,,,,,,231126,,,N");
+    nmea_feed(&p, s, strlen(s));
+    CHECK(p.info.sats_view == 5 && p.info.snr_max == 41);
+    s[0] = 0;
+    nmea_put(s, "GBGSV,1,1,00,1");
+    nmea_put(s, "GNRMC,101530.000,V,,,,,,,231126,,,N");
+    nmea_feed(&p, s, strlen(s));
+    CHECK(p.info.sats_view == 0 && p.info.snr_max == 0);
     CHECK(p.info.time_ok && p.info.hh == 10 && p.info.mm == 15 && p.info.ss == 30);
     CHECK(p.info.date_ok && p.info.day == 23 && p.info.mon == 11 && p.info.year == 2026);
     CHECK(!p.info.course_ok);
