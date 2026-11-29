@@ -5,6 +5,11 @@ number of the published release (`0.1.<build>`).
 
 ## Next
 
+- Maps: downloads go on in the background. Leaving the page no longer stops them, the Wi-Fi stays
+  on while one runs (also with the screen off), a dropped connection resumes where it stopped
+  (HTTP Range, up to 8 tries; a failed download resumes on the next tap) and a toast says when
+  the map is ready. Settings › Maps lists the running download with its percentage. Faster:
+  no Wi-Fi power saving during the download, bigger TCP window, Wi-Fi buffers and reads.
 - GPS: the Wi-Fi is suspended while the GPS is on (its radio sits millimetres away). Satellites
   in view are counted over all constellations, and the strongest signal (dB-Hz) is shown in the
   details and in the diagnostics QR.

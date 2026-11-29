@@ -13,6 +13,8 @@
 #include "esp_heap_caps.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
+#include "ui.h"
+#include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -96,23 +98,30 @@ static void fail(const char *m)
 }
 
 // GitHub answers with redirects to its storage: follow them by hand to read the body ourselves
-static esp_http_client_handle_t open_url(const char *url, int64_t *len)
+// from: resume at this byte (Range); *status: 200 (whole file) or 206 (the rest)
+static esp_http_client_handle_t open_url_from(const char *url, int64_t *len, int64_t from, int *status)
 {
     esp_http_client_config_t c = {
         .url = url,
         .crt_bundle_attach = esp_crt_bundle_attach,
         .timeout_ms = 20000,
-        .buffer_size = 4096,
+        .buffer_size = 16384,       // bigger reads: faster downloads
         .buffer_size_tx = 4096,
         .disable_auto_redirect = true,
     };
     esp_http_client_handle_t h = esp_http_client_init(&c);
     if (!h) return NULL;
+    char range[40];
+    if (from > 0) {
+        snprintf(range, sizeof(range), "bytes=%lld-", (long long)from);
+        esp_http_client_set_header(h, "Range", range);
+    }
     for (int hop = 0; hop < 6; hop++) {
         if (esp_http_client_open(h, 0) != ESP_OK) break;
         *len = esp_http_client_fetch_headers(h);
         int st = esp_http_client_get_status_code(h);
-        if (st == 200) return h;
+        if (status) *status = st;
+        if (st == 200 || (st == 206 && from > 0)) return h;
         if (st >= 301 && st <= 308) {
             esp_http_client_flush_response(h, NULL);
             esp_http_client_set_redirection(h);
@@ -125,6 +134,8 @@ static esp_http_client_handle_t open_url(const char *url, int64_t *len)
     esp_http_client_cleanup(h);
     return NULL;
 }
+
+static esp_http_client_handle_t open_url(const char *url, int64_t *len) { return open_url_from(url, len, 0, NULL); }
 
 static void install(void)
 {
@@ -171,45 +182,74 @@ static void install(void)
     job = PACKJ_DONE;
 }
 
-static char fetch_url[200], fetch_path[128];
+static char fetch_url[200], fetch_path[128], fetch_label[64];
 static bool fetching;
 
-static void fetch(void)
+const char *packs_fetch_path(void) { return job == PACKJ_RUNNING && fetching ? fetch_path : ""; }
+const char *packs_fetch_label(void) { return fetch_label; }
+
+// one try: from where the .part file got to; false on a network error (the .part stays)
+static bool fetch_once(const char *part, int64_t *got, int64_t *total)
 {
-    if (!sd_ok()) { fail(T(S_NO_SD)); return; }
-    if (wifi_mgr_state() != WIFI_CONNECTED) { fail(T(S_ERR_NO_INTERNET)); return; }
-    int64_t total = 0;
-    esp_http_client_handle_t h = NULL;
-    for (int attempt = 0; attempt < 3 && !h; attempt++) {
-        if (attempt) vTaskDelay(pdMS_TO_TICKS(2000));
-        h = open_url(fetch_url, &total);
-    }
-    if (!h) { fail(T(S_ERR_DOWNLOAD)); return; }
-    char part[140];
-    snprintf(part, sizeof(part), "%s.part", fetch_path);
-    char dir[128];
-    strlcpy(dir, fetch_path, sizeof(dir));
-    make_dirs(dir);
-    FILE *f = fopen(part, "wb");
-    uint8_t *buf = heap_caps_malloc(16384, MALLOC_CAP_SPIRAM);
+    struct stat st;
+    int64_t have = stat(part, &st) == 0 ? st.st_size : 0, len = 0;
+    int status = 0;
+    esp_http_client_handle_t h = open_url_from(fetch_url, &len, have, &status);
+    if (!h) return false;
+    if (status == 200) have = 0;   // the server sends it all again: start over
+    if (len > 0) *total = have + len;
+    FILE *f = fopen(part, have ? "ab" : "wb");
+    uint8_t *buf = heap_caps_malloc(32768, MALLOC_CAP_SPIRAM);
     bool ok = f && buf;
-    int64_t got = 0;
+    *got = have;
     while (ok) {
-        int n = esp_http_client_read(h, (char *)buf, 16384);
+        int n = esp_http_client_read(h, (char *)buf, 32768);
         if (n < 0) { ok = false; break; }
         if (n == 0) break;
         ok = fwrite(buf, 1, n, f) == (size_t)n;
-        got += n;
-        if (total > 0) progress = (int)(got * 100 / total);
+        *got += n;
+        if (*total > 0) progress = (int)(*got * 100 / *total);
     }
     if (f && fclose(f)) ok = false;
     heap_caps_free(buf);
     esp_http_client_close(h);
     esp_http_client_cleanup(h);
-    if (ok && total > 0 && got != total) ok = false;   // cut short
-    if (!ok || !got) { remove(part); fail(T(S_ERR_DOWNLOAD)); return; }
+    return ok && (*total <= 0 || *got == *total);
+}
+
+static void fetch(void)
+{
+    if (!sd_ok()) { fail(T(S_NO_SD)); return; }
+    if (wifi_mgr_state() != WIFI_CONNECTED) { fail(T(S_ERR_NO_INTERNET)); return; }
+    char part[140], dir[128];
+    snprintf(part, sizeof(part), "%s.part", fetch_path);
+    strlcpy(dir, fetch_path, sizeof(dir));
+    make_dirs(dir);
+    // full speed while downloading: no Wi-Fi power saving (it halves the throughput)
+    esp_wifi_set_ps(WIFI_PS_NONE);
+    int64_t got = 0, total = 0;
+    bool ok = false;
+    for (int attempt = 0; attempt < 8 && !ok; attempt++) {   // a dropped connection resumes
+        if (attempt) {
+            ESP_LOGW(TAG, "download interrupted at %lld: resuming", (long long)got);
+            vTaskDelay(pdMS_TO_TICKS(3000));
+            if (wifi_mgr_state() != WIFI_CONNECTED) vTaskDelay(pdMS_TO_TICKS(7000));
+        }
+        ok = fetch_once(part, &got, &total);
+    }
+    esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
+    if (!ok) { fail(T(S_ERR_DOWNLOAD)); return; }   // the .part stays: the next try goes on from there
     remove(fetch_path);
     if (rename(part, fetch_path)) { remove(part); fail(T(S_ERR_DOWNLOAD)); return; }
+    if (fetch_label[0]) {   // the name for the list of installed maps
+        char p[160];
+        snprintf(p, sizeof(p), "%s.txt", fetch_path);
+        FILE *f = fopen(p, "w");
+        if (f) { fputs(fetch_label, f); fclose(f); }
+        char t[96];
+        snprintf(t, sizeof(t), T(S_MAPS_DONE_TOAST), fetch_label);
+        ui_toast_async(t);
+    }
     progress = 100;
     job = PACKJ_DONE;
 }
@@ -224,11 +264,12 @@ static void task(void *arg)
     vTaskDelete(NULL);
 }
 
-void packs_fetch(const char *url, const char *path)
+void packs_fetch(const char *url, const char *path, const char *label)
 {
     if (job == PACKJ_RUNNING) return;
     strlcpy(fetch_url, url, sizeof(fetch_url));
     strlcpy(fetch_path, path, sizeof(fetch_path));
+    strlcpy(fetch_label, label ? label : "", sizeof(fetch_label));
     strlcpy(job_name, "fetch", sizeof(job_name));
     fetching = true;
     progress = 0;

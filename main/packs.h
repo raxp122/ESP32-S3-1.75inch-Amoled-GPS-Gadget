@@ -21,4 +21,8 @@ const char *packs_error(void);
 void        packs_path(const char *name, const char *file, char *out, int n);
 // any file of a release (e.g. a map) into path, in the background like packs_install (same
 // job state): written as path + ".part" and renamed when complete
-void        packs_fetch(const char *url, const char *path);
+// label: shown while it downloads and kept as <path>.txt (installed maps); a download that
+// breaks off resumes where it stopped (also on the next packs_fetch of the same path)
+void        packs_fetch(const char *url, const char *path, const char *label);
+const char *packs_fetch_path(void);    // the file being downloaded, "" when none
+const char *packs_fetch_label(void);

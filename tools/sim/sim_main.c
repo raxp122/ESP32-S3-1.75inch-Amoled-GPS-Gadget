@@ -14,6 +14,7 @@ extern int64_t sim_now_us;
 extern float sim_volts;
 extern bool sim_packs;
 extern int sim_gps;
+extern char sim_dl_path[128];
 extern int sim_battery, sim_charging, sim_boot_held, sim_pwr_held, sim_media, sim_ota_progress;
 extern bool sim_sd;
 extern wifi_state_t sim_wifi;
@@ -361,7 +362,15 @@ int main(int argc, char **argv)
     ev(EV_TAP, SCR_C, SCR_C);          // Centro
     run(300);
     shot("59_maps_area");
+    ev(EV_TAP, SCR_C, SCR_C);          // download: it goes on in the background
+    run(300);
+    shot("59b_maps_downloading");
     for (int i = 0; i < 5; i++) ev(EV_BOOT_CLICK, 0, 0);
+    ui_push(&scr_maps, NULL);          // back in Settings › Maps: the download on top
+    run(300);
+    shot("59c_maps_settings_downloading");
+    ev(EV_BOOT_CLICK, 0, 0);
+    sim_dl_path[0] = 0;
 
     // battery under the power-off threshold: the 30 s warning
     g_set.battery_off_pct = 20;
