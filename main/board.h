@@ -64,6 +64,7 @@ bool  board_gps_probe(void);            // the LC76G answers (out of reset, -G b
 int   board_gps_read(char *buf, int max);
 int   board_gps_last_error(void);
 uint32_t board_gps_last_len(void);      // bytes the module last said it had
+int   board_gps_write(const char *cmd, int len);   // a "$PAIR..." command; < 0: the step that failed
 // the I2C bus to oneself (recursive): every transfer outside board.c takes it too
 void  board_i2c_lock(void);
 void  board_i2c_unlock(void);       // esp_err_t of the last failed GPS transfer

@@ -236,6 +236,7 @@ void gps_stop(void) {}
 gps_state_t gps_state(void) { return sim_gps ? GPS_RUNNING : GPS_STARTING; }
 void gps_stats(uint32_t *r, uint32_t *e, uint32_t *err, int *last, int *code) { *r = 12; *e = 0; *err = 0; *last = 0; *code = 0; }
 void gps_raw(char *r, char *g, int n) { snprintf(r, n, "$GNRMC,101530.000,V,,,,,,,281126,,,N"); snprintf(g, n, "$GPGSV,1,1,00"); }
+void gps_cmd_state(char *a, int n, int *err) { snprintf(a, n, "$PAIR001,002,0*39"); *err = 0; }
 heading_quality_t gps_heading_quality(void) { return sim_gps >= 3 ? HEADING_GOOD : sim_gps == 2 ? HEADING_UNKNOWN : HEADING_UNKNOWN; }
 void gps_get(gps_info_t *g, float *heading)
 {

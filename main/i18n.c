@@ -203,6 +203,7 @@ static const char *const tab[S_COUNT][LANG_COUNT] = {
     [S_GPS_MSGS] = {"Messaggi GPS", "GPS messages"},
     [S_GPS_BAD] = {"errati", "bad"},
     [S_GPS_LINK] = {"Collegamento GPS", "GPS link"},
+    [S_GPS_QR] = {"Diagnostica in QR", "Diagnostics as QR"},
     [S_MAP_ZOOM_F] = {"Zoom %.2g", "Zoom %.2g"},
     [S_MAP_NONE] = {"Nessuna mappa: Impostazioni \xE2\x80\xBA Mappe", "No maps: Settings \xE2\x80\xBA Maps"},
     [S_MAP_WALK] = {"Cammina qualche passo, schermo in avanti", "Walk a few steps, screen forward"},

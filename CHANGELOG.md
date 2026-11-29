@@ -5,6 +5,12 @@ number of the published release (`0.1.<build>`).
 
 ## Next
 
+- GPS: closing the Map puts the receiver to sleep ($PAIR003) instead of resetting the module,
+  for 30 minutes: it keeps the satellites and the next start is quick; then reset as before. On
+  start the receiver is woken ($PAIR002) and given the time from the RTC / NTP ($PAIR590).
+  Commands are written as in Quectel's I2C note (room at 0xAA510004, length at 0xAA531000,
+  bytes to 0x58); the module's answer is kept for the diagnostics.
+- GPS details: "Diagnostics as QR", every GPS figure in a QR code to scan and paste.
 - GPS details: the last raw RMC and GSV sentences, to see what the module says while it
   finds no satellites.
 - GPS: the length is read now; the data request failed (steps 3/4). Like Waveshare's example:

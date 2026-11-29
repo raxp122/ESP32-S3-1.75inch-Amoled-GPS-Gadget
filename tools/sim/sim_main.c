@@ -337,6 +337,10 @@ int main(int argc, char **argv)
     for (int i = 0; i < 12; i++) ev(EV_DIAL_CW, 400, 200);
     ev(EV_TAP, SCR_C, SCR_C);
     shot("55_map_details");
+    for (int i = 0; i < 12; i++) ev(EV_DIAL_CW, 400, 200);   // the last item: diagnostics as QR
+    ev(EV_TAP, SCR_C, SCR_C);
+    shot("55b_map_qr");
+    ev(EV_TAP, SCR_C, SCR_C);
     ev(EV_BOOT_CLICK, 0, 0);
     ev(EV_BOOT_CLICK, 0, 0);
     sim_gps = 0;

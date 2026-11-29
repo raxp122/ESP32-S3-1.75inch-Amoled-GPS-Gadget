@@ -16,6 +16,7 @@
 #include "power.h"
 #include "settings.h"
 #include "vmap.h"
+#include "ota.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -287,6 +288,50 @@ static const menu_item_t info_items[] = {
     {IC_CHIP, S_GPS_LINK, NULL, v_link},
     {IC_CHIP, -1, "RMC", v_rmc},
     {IC_CHIP, -1, "GSV", v_gsv},
+    {IC_QR, S_GPS_QR, NULL, NULL, NULL, NULL, &scr_gps_qr},
 };
-static menu_t info_menu = {S_APP_MAP, info_items, 12, 0};
+static menu_t info_menu = {S_APP_MAP, info_items, 13, 0};
 MENU_SCREEN(scr_gps_info, "gps-info", &info_menu);
+
+/* ---------------- diagnostics as a QR code (to copy into a message) ---------------- */
+
+static void q_enter(lv_obj_t *root, void *arg)
+{
+    static char t[600];
+    gps_info_t g;
+    float h;
+    gps_get(&g, &h);
+    uint32_t r, e, err;
+    int last, code, cerr;
+    gps_stats(&r, &e, &err, &last, &code);
+    char rmc[48], gsv[48], ack[48];
+    gps_raw(rmc, gsv, sizeof(rmc));
+    gps_cmd_state(ack, sizeof(ack), &cerr);
+    snprintf(t, sizeof(t),
+             "AmuletOS %s GPS\nstate %d reads %u empty %u err %u last #%d code 0x%x len %u\n"
+             "fix %d sats %d/%d hdop %.1f msgs %u bad %u\nheading %.0f q %d\ncmd %d %s\n%s\n%s",
+             ota_current(), (int)gps_state(), (unsigned)r, (unsigned)e, (unsigned)err, last, (unsigned)code,
+             (unsigned)board_gps_last_len(), g.fix, g.sats_used, g.sats_view, g.hdop, (unsigned)g.sentences,
+             (unsigned)g.bad, h, (int)gps_heading_quality(), cerr, ack, rmc, gsv);
+    lv_obj_t *box = lv_obj_create(root);
+    lv_obj_remove_style_all(box);
+    lv_obj_set_size(box, 300, 300);
+    lv_obj_set_style_bg_color(box, lv_color_white(), 0);
+    lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(box, 24, 0);
+    lv_obj_center(box);
+    lv_obj_t *qr = lv_qrcode_create(box);
+    lv_qrcode_set_size(qr, 270);
+    lv_qrcode_set_dark_color(qr, lv_color_black());
+    lv_qrcode_set_light_color(qr, lv_color_white());
+    lv_obj_center(qr);
+    lv_qrcode_update(qr, t, strlen(t));
+}
+
+static bool q_event(ev_t e, int x, int y)
+{
+    if (e == EV_TAP) { ui_pop(); return true; }
+    return false;
+}
+
+const screen_t scr_gps_qr = {"gps-qr", q_enter, NULL, q_event, NULL, SCR_NO_STATUS};
