@@ -3,6 +3,7 @@
 #include "board.h"
 #include <string.h>
 #include "driver/gpio.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_rom_sys.h"
 #include "freertos/FreeRTOS.h"
@@ -323,6 +324,9 @@ bool board_gps_probe(void)
 }
 
 static esp_err_t gps_err;   // the last I2C error of the GPS (diagnostics)
+static uint32_t gps_len;    // the last length the module announced
+
+uint32_t board_gps_last_len(void) { return gps_len; }
 
 int board_gps_last_error(void) { return gps_err; }
 
@@ -361,13 +365,27 @@ static int gps_read(char *buf, int max)
         if (!gps_rx(b, 4, 5, 1000)) return -2;
     }
     uint32_t n = b[0] | b[1] << 8 | b[2] << 16 | (uint32_t)b[3] << 24;
+    gps_len = n;
     if (n == 0 || n > 65536) return 0;
-    if (n > (uint32_t)max) n = max;
-    uint8_t req[8] = {0x00, 0x20, 0x51, 0xAA, (uint8_t)n, (uint8_t)(n >> 8), (uint8_t)(n >> 16), (uint8_t)(n >> 24)};
-    if ((gps_err = i2c_master_transmit(dev_gps_w, req, sizeof(req), 1000)) != ESP_OK) return -3;
+    // as in Waveshare's example: a pause before asking for the data too, and always for all of
+    // it (the length the module gave, the same 4 bytes back)
     vTaskDelay(pdMS_TO_TICKS(100));
-    if (!gps_rx((uint8_t *)buf, n, 3, 2000)) return -4;
-    return (int)n;
+    uint8_t req[8] = {0x00, 0x20, 0x51, 0xAA, b[0], b[1], b[2], b[3]};
+    int tries = 0;
+    while ((gps_err = i2c_master_transmit(dev_gps_w, req, sizeof(req), 1000)) != ESP_OK) {
+        if (++tries == 5) return -3;
+        vTaskDelay(pdMS_TO_TICKS(30));
+    }
+    vTaskDelay(pdMS_TO_TICKS(100));
+    uint8_t *data = n <= (uint32_t)max ? (uint8_t *)buf : heap_caps_malloc(n, MALLOC_CAP_SPIRAM);
+    if (!data) return -4;
+    bool ok = gps_rx(data, n, 5, 3000);
+    if (data != (uint8_t *)buf) {
+        if (ok) memcpy(buf, data + n - max, max);   // the newest part
+        heap_caps_free(data);
+        n = max;
+    }
+    return ok ? (int)n : -4;
 }
 
 bool board_imu_accel(vec3_t *g)

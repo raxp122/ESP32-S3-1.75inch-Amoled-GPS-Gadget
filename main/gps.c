@@ -15,7 +15,7 @@
 static const char *TAG = "gps";
 
 #define IMU_MS   40
-#define NMEA_MAX 2048
+#define NMEA_MAX 8192
 
 static volatile gps_state_t state = GPS_OFF;
 static volatile bool want;
