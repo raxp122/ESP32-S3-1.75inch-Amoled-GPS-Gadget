@@ -313,7 +313,7 @@ static void fetch(void)
     if (rename(part, fetch_path)) { remove(part); fail(T(S_ERR_DOWNLOAD)); return; }
     if (fetch_label[0]) {
         char t[96];
-        snprintf(t, sizeof(t), T(S_MAPS_DONE_TOAST), fetch_label);
+        snprintf(t, sizeof(t), T(S_DOWNLOAD_DONE), fetch_label);
         ui_toast_async(t);
     }
     progress = 100;

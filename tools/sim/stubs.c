@@ -243,6 +243,7 @@ const char *packs_error(void) { return ""; }
 #include "gps.h"
 int sim_gps;
 void gps_start(void) {}
+void gps_set_listener(void (*cb)(const gps_info_t *info)) { (void)cb; }
 void gps_stop(void) {}
 gps_state_t gps_state(void) { return sim_gps ? GPS_RUNNING : GPS_STARTING; }
 void gps_stats(uint32_t *r, uint32_t *e, uint32_t *err, int *last, int *code) { *r = 12; *e = 0; *err = 0; *last = 0; *code = 0; }

@@ -12,7 +12,7 @@ video caricati dal telefono.
 - `main/ui.*`, `main/menu.c`: pila di schermate, overlay (orologio, toast, anelli dei tasti tenuti),
   accensione/blocco schermo, menu tondo (`menu_item_t`, `MENU_SCREEN`).
 - `main/apps/`: una schermata per file (home, gallery, pendant = player, upload, clock, settings_app,
-  wifi, keyboard, ota_app, quick, info, dice, calendar). Le app nuove vanno in fondo all'elenco di
+  wifi, keyboard, ota_app, quick, info, dice, calendar, trail_app). Le app nuove vanno in fondo all'elenco di
   `home.c` (la scorciatoia salva l'indice).
 - `main/core.*`: logica pura (formato AMJ, nomi file, versioni, fascia notte, query string, dadi,
   batteria, date e festività), coperta
@@ -21,8 +21,9 @@ video caricati dal telefono.
   configurazione Wi-Fi). La conversione (ritaglio, GIF, video → AMJ) la fa il browser.
 - `main/wifi_mgr.*`, `main/ota.*`: Wi-Fi, hotspot con DNS captive, NTP; aggiornamenti dalle release.
 - `main/gps.*`: GPS LC76G della -G (I2C 0x50/0x54) e direzione dal giroscopio, accesi solo mentre
-  un'app li chiede (Mappa). `main/vmap.*`: disegna le mappe vettoriali `.amv` (formato in `core.h`);
-  `tools/maps/`: convertitore da OpenStreetMap e aree costruite dalla CI (`maps.yml`, release `maps`).
+  un'app li chiede (contati: `gps_start`/`gps_stop`). `main/trail.*`: percorso registrato (un punto ogni
+  30 s, anche ad app chiusa) e posizioni salvate sulla microSD (`/amulet/trail`); app Sentiero in
+  `apps/trail_app.c`.
 - `main/i18n.*`: testi in italiano e inglese.
 - `tools/sim/`: simulatore (il vero codice dell'interfaccia con hardware finto). `sh tools/sim/run.sh`
   scrive in `tools/sim/out/` le schermate e `layout-report.md` (testi fuori dal cerchio). Le modifiche

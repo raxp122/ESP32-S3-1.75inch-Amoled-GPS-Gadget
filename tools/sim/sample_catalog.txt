@@ -1,8 +1,0 @@
-# a catalog for the simulator (the real one comes from .github/workflows/maps.yml)
-Europe|Italy|Centro|europe-italy-centro.amv|312000000|20261201
-Europe|Italy|Isole|europe-italy-isole.amv|201000000|20261201
-Europe|Italy|Nord-Est|europe-italy-nord-est.amv|388000000|20261201
-Europe|Italy|Nord-Ovest|europe-italy-nord-ovest.amv|402000000|20261201
-Europe|Italy|Sud|europe-italy-sud.amv|295000000|20261201
-Europe|Malta|Malta|europe-malta.amv|6100000|20261201
-Europe|San Marino|San Marino|europe-san-marino.amv|900000|20261201

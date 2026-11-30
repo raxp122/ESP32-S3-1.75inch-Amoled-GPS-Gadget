@@ -24,7 +24,7 @@ over-the-air updates from the GitHub releases.
 - A LiPo battery on the board's battery connector for wearing it.
 - An enclosure that leaves both buttons (**BOOT** and **PWR**) reachable.
 
-The GPS of the -G variant is used by the Map app (and kept in reset otherwise).
+The GPS of the -G variant is used by the Trail app (and kept in reset otherwise).
 
 ## Install
 
@@ -136,7 +136,7 @@ any app, Settings by default (Settings › Screen › Shortcut at the bottom).
 - **Info**: battery, power, microSD, network, firmware, memory.
 - **Calendar**: three concentric rings, see below.
 - **Tarot**: 78 round cards in a neon style, see below.
-- **Map** (-G board): the GPS position on offline maps, see below.
+- **Trail** (-G board): record a walk and go back along it, save places and walk to them, see below.
 
 ## Calendar
 
@@ -180,40 +180,38 @@ app opens it offers to download them (about 3 MB, Wi-Fi needed).
 - The names with a church background are secular here: II The Seer, V The Teacher, XV The
   Chains, XX The Awakening.
 
-## Map (GPS, -G board)
+## Trail (GPS, -G board)
 
-The GPS position on offline **vector maps** drawn by the pendant itself: any zoom, street names,
-the map turned so the walking direction is at the top (or north: long press), black background
-and thin lit lines so the AMOLED stays mostly off. The GPS and the gyroscope are on only while
-the app is open; the battery is shown at the top.
+No maps: the pendant takes you back the way you came, or to a place you saved, as the crow
+flies. Black screen, a thin line and a dot on the rim, so the AMOLED stays mostly off.
 
-- **Bezel**: zoom, clockwise closer, anticlockwise farther. **Tap**: details (coordinates, speed,
-  direction and whether it is calibrated, satellites, accuracy, altitude, UTC time, GPS
-  messages). **Long press**: north up / direction up. **BOOT** leaves.
+- **Record a trail**: the GPS keeps a point every 30 s (only when the pendant has moved 8 m),
+  also with the app closed and the screen off; a walking figure next to the clock says it is
+  recording. The trail is saved on the microSD as it grows (`/amulet/trail/track.txt`), so a
+  restart keeps it: **Continue the trail** goes on, **New trail** starts over. The recording
+  page shows the trail, its length, the points and the time; the button at the bottom stops it
+  and then becomes **Retrace your steps**.
+- **Go back** (Retrace your steps): the walked line around the pendant, scaled so the next point
+  back is about halfway to the rim, and a dot on the rim that points to it. A point counts as
+  reached within 20 m, and a shortcut to an older point skips ahead. The big number is the
+  distance left to the start.
+- **Save this place** (a parked car...): waits for a good fix, then asks for a name (keyboard;
+  empty: "Place N"). A saved place shows its distance in the menu; a tap guides you there the
+  same way, as the crow flies (arrived within 15 m). **Delete saved** removes places and the
+  trail. Places live in `/amulet/trail/places.txt`.
+- **GPS details**: coordinates, speed, direction and whether it is calibrated, satellites,
+  accuracy, altitude, UTC time, messages, the I2C link, and a QR code with the diagnostics.
 - **Direction without a compass**: the board has no magnetometer. While walking the GPS course
-  gives the direction (the arrow appears after a few steps); in between, the gyroscope's turn
-  rate around the vertical (taken from gravity, so it works hanging or flat) keeps it. Every
-  GPS course while walking straight corrects the gyroscope drift, standing still the drift is
-  learned from the gyroscope alone, and the first clear turns check which way it turns. The
-  arrow is in the accent colour when the direction is calibrated, grey when it has drifted
-  (no GPS course for a minute): a line at the bottom then asks to walk a few steps with the
-  screen facing forward.
-- Without a valid clock (no Wi-Fi yet) the GPS time sets it, and the RTC.
+  gives the direction (after a few steps); in between, the gyroscope's turn rate around the
+  vertical (taken from gravity, so it works hanging or flat) keeps it. Every GPS course while
+  walking straight corrects the gyroscope drift, standing still the drift is learned from the
+  gyroscope alone. Until the direction is known the view is north up and a line asks to walk a
+  few steps with the screen facing forward; the dot on the rim is grey while it has drifted.
+- The GPS is on only while it is needed (recording, guiding, saving, details); the Wi-Fi rests
+  meanwhile (its radio, millimetres away, would drown the satellites). Without a valid clock the
+  GPS time sets it, and the RTC.
 
-**Maps**: Settings › **Maps** › Download maps: continent, country, area (each list has a search
-with the keyboard), with the size of each map and the free space on the microSD; a tap on the
-area page downloads it into `/amulet/maps`. Installed maps are listed with their size (a
-confirmed tap deletes one). The maps come from OpenStreetMap (Geofabrik extracts, updated every
-month): `.github/workflows/maps.yml` builds those of `tools/maps/regions.txt` into the release
-`maps` (a pre-release, never taken for a firmware update), with `catalog.txt`. A map of any
-other area can be made on a computer and copied into `/amulet/maps`:
-
-```bash
-pip install osmium shapely
-python3 tools/maps/make_vector.py area.osm.pbf area.amv
-```
-
-Format (`.amv`): `main/core.h`. Map data © OpenStreetMap contributors (ODbL), credited on the map.
+The vector maps of earlier versions (`/amulet/maps`) are deleted from the card at start-up.
 
 ## App files on the microSD (asset packs)
 
