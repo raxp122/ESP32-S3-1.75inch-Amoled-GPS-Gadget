@@ -58,8 +58,8 @@ typedef struct {
     uint8_t  battery_off_pct;   // power off below this charge (0 = never; the PMU still cuts at 3.2 V)
     uint8_t  tarot_reversed;    // cards may come out reversed
     uint8_t  tarot_three;       // draw three cards (past, present, future) instead of one
-    uint8_t  map_north_up;      // the map keeps north at the top (else the walking direction)
-    uint8_t  map_zoom4;         // map zoom x 4
+    uint8_t  map_north_up;      // unused (the vector map is gone): kept for the saved layout
+    uint8_t  map_zoom4;         // unused, as above
     // 0.1.4x. tarot_reversed above read 0 from the padding byte of older blobs: replaced by a
     // field whose 0 is the default. A new field is best one whose default is 0.
     uint8_t  tarot_no_reversed; // reversed tarot cards switched off

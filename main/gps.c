@@ -28,6 +28,8 @@ static volatile uint32_t n_reads, n_empty, n_err, last_err;   // diagnostics for
 static volatile int last_code;
 static char last_rmc[48], last_gsv[48], last_ack[48];   // raw sentences for the details page
 static int last_cmd_err;                    // the last command written to the module (0 = sent)
+static int users;                           // gps_start() calls not yet stopped
+static void (*listener)(const gps_info_t *);   // told every new reading (the trail recorder)
 static esp_timer_handle_t standby_timer;    // the end of the standby: back into reset
 #define STANDBY_MIN 30                      // the GNSS sleeps this long, remembering the sky
 
@@ -182,6 +184,7 @@ static void task(void *arg)
                 seen = gi.sentences;
                 xSemaphoreGive(mtx);
                 set_clock(&gi);
+                if (listener) listener(&gi);
             }
             last_imu = esp_timer_get_time();   // the read time is not a turn
             continue;
@@ -212,7 +215,7 @@ static void task(void *arg)
 void gps_start(void)
 {
     if (!mtx) mtx = xSemaphoreCreateMutex();
-    if (want) return;
+    if (users++ > 0) return;   // already on for someone else
     while (state != GPS_OFF) vTaskDelay(pdMS_TO_TICKS(20));   // a previous stop still finishing
     n_reads = n_empty = n_err = last_err = 0;
     last_rmc[0] = last_gsv[0] = last_ack[0] = 0;
@@ -226,4 +229,9 @@ void gps_start(void)
     if (xTaskCreatePinnedToCore(task, "gps", 6144, NULL, 3, NULL, 0) != pdPASS) { want = false; state = GPS_OFF; }
 }
 
-void gps_stop(void) { want = false; }
+void gps_stop(void)
+{
+    if (users > 0 && --users == 0) want = false;
+}
+
+void gps_set_listener(void (*cb)(const gps_info_t *info)) { listener = cb; }

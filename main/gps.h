@@ -10,8 +10,12 @@
 
 typedef enum { GPS_OFF, GPS_STARTING, GPS_RUNNING, GPS_ABSENT } gps_state_t;
 
+// counted: the GPS stays on until every gps_start() has had its gps_stop() (an app and the
+// trail recorder in the background can both hold it)
 void        gps_start(void);
 void        gps_stop(void);
+// called from the GPS task after every reading (about once a second)
+void        gps_set_listener(void (*cb)(const gps_info_t *info));
 gps_state_t gps_state(void);
 // how far the direction can be trusted
 typedef enum { HEADING_UNKNOWN, HEADING_STALE, HEADING_GOOD } heading_quality_t;

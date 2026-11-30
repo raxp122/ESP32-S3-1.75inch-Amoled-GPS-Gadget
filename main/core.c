@@ -498,16 +498,6 @@ void heading_still(heading_t *h, float rate, float dt)
     h->bias += (rate - h->bias) * k;
 }
 
-void map_project(double lat, double lon, int z, double *px, double *py)
-{
-    if (lat > 85.05112878) lat = 85.05112878;
-    if (lat < -85.05112878) lat = -85.05112878;
-    double size = 256.0 * (double)(1u << z);
-    double s = sin(lat * M_PI / 180.0);
-    *px = (lon + 180.0) / 360.0 * size;
-    *py = (0.5 - log((1 + s) / (1 - s)) / (4 * M_PI)) * size;
-}
-
 double geo_distance_m(double la1, double lo1, double la2, double lo2)
 {
     double r = 6371000.0, p1 = la1 * M_PI / 180, p2 = la2 * M_PI / 180;
@@ -516,163 +506,101 @@ double geo_distance_m(double la1, double lo1, double la2, double lo2)
     return 2 * r * atan2(sqrt(a), sqrt(1 - a));
 }
 
-/* ---------------- vector maps ---------------- */
-
-bool amv_parse_header(const uint8_t *b, size_t len, uint32_t fsize, amv_header_t *o)
+double geo_bearing_deg(double la1, double lo1, double la2, double lo2)
 {
-    if (!b || len < AMV_HEADER || memcmp(b, "AMV1", 4)) return false;
-    amv_header_t h = {.count = rd32(b + 4), .s = (int32_t)rd32(b + 8), .w = (int32_t)rd32(b + 12),
-                      .n = (int32_t)rd32(b + 16), .e = (int32_t)rd32(b + 20), .date = rd32(b + 24)};
-    if ((uint64_t)AMV_HEADER + (uint64_t)h.count * AMV_ENTRY > fsize) return false;
-    if (o) *o = h;
+    double p1 = la1 * M_PI / 180, p2 = la2 * M_PI / 180, dl = (lo2 - lo1) * M_PI / 180;
+    double y = sin(dl) * cos(p2), x = cos(p1) * sin(p2) - sin(p1) * cos(p2) * cos(dl);
+    double b = atan2(y, x) * 180 / M_PI;
+    return b < 0 ? b + 360 : b;
+}
+
+/* ---------------- trail ---------------- */
+
+// strlcpy is not in every C library of the tests
+static void copy_str(char *d, const char *s, size_t n)
+{
+    if (!n) return;
+    size_t k = 0;
+    while (s[k] && k < n - 1) { d[k] = s[k]; k++; }
+    d[k] = 0;
+}
+
+int geo_pt_format(const geo_pt_t *p, const char *name, char *buf, size_t n)
+{
+    if (!name) return snprintf(buf, n, "%.6f,%.6f,%lu\n", p->lat, p->lon, (unsigned long)p->t);
+    char clean[PLACE_NAME];
+    copy_str(clean, name, sizeof(clean));
+    for (char *c = clean; *c; c++) if (*c == ',' || *c == '\n' || *c == '\r') *c = ' ';
+    return snprintf(buf, n, "%.6f,%.6f,%lu,%s\n", p->lat, p->lon, (unsigned long)p->t, clean);
+}
+
+bool geo_pt_parse(const char *line, geo_pt_t *p, char *name, size_t name_n)
+{
+    if (!line) return false;
+    char *e;
+    double lat = strtod(line, &e);
+    if (e == line || *e != ',') return false;
+    const char *q = e + 1;
+    double lon = strtod(q, &e);
+    if (e == q || (*e != ',' && *e != 0 && *e != '\n' && *e != '\r')) return false;
+    if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return false;
+    uint32_t t = 0;
+    if (*e == ',') {
+        q = e + 1;
+        t = (uint32_t)strtoul(q, &e, 10);
+        if (e == q) return false;
+    }
+    if (name && name_n) {
+        name[0] = 0;
+        if (*e == ',') {
+            copy_str(name, e + 1, name_n);
+            char *nl = strpbrk(name, "\r\n");
+            if (nl) *nl = 0;
+        }
+    }
+    *p = (geo_pt_t){lat, lon, t};
     return true;
 }
 
-void amv_entry(const uint8_t *index, uint32_t i, amv_entry_t *o)
+bool trail_should_add(const geo_pt_t *last, double lat, double lon, uint32_t now_s, uint32_t every_s, double min_m)
 {
-    const uint8_t *p = index + (size_t)i * AMV_ENTRY;
-    o->level = p[0];
-    o->x = rd32(p + 4);
-    o->y = rd32(p + 8);
-    o->offset = rd32(p + 12);
-    o->size = rd32(p + 16);
+    if (!last) return true;
+    if (now_s - last->t < every_s) return false;
+    return geo_distance_m(last->lat, last->lon, lat, lon) >= min_m;
 }
 
-static int amv_cmp(const amv_entry_t *e, int level, uint32_t x, uint32_t y)
+int geo_nearest(const geo_pt_t *pts, int n, double lat, double lon)
 {
-    if (e->level != level) return e->level < level ? -1 : 1;
-    if (e->x != x) return e->x < x ? -1 : 1;
-    if (e->y != y) return e->y < y ? -1 : 1;
-    return 0;
+    int best = -1;
+    double bd = 0;
+    for (int i = 0; i < n; i++) {
+        double d = geo_distance_m(pts[i].lat, pts[i].lon, lat, lon);
+        if (best < 0 || d < bd) { best = i; bd = d; }
+    }
+    return best;
 }
 
-int amv_find(const uint8_t *index, uint32_t count, int level, uint32_t x, uint32_t y)
+int backtrack_next(const geo_pt_t *pts, int n, int cur, double lat, double lon, double reach_m)
 {
-    uint32_t lo = 0, hi = count;
-    while (lo < hi) {
-        uint32_t mid = lo + (hi - lo) / 2;
-        amv_entry_t e;
-        amv_entry(index, mid, &e);
-        int c = amv_cmp(&e, level, x, y);
-        if (!c) return (int)mid;
-        if (c < 0) lo = mid + 1; else hi = mid;
-    }
-    return -1;
+    if (cur >= n) cur = n - 1;
+    for (int i = 0; i <= cur; i++)
+        if (geo_distance_m(pts[i].lat, pts[i].lon, lat, lon) < reach_m) return i - 1;
+    return cur;
 }
 
-static bool varint(amv_tile_t *t, uint32_t *v)
+double track_length_m(const geo_pt_t *pts, int a, int b)
 {
-    uint32_t r = 0;
-    for (int s = 0; s < 35; s += 7) {
-        if (t->p >= t->end) { t->bad = true; return false; }
-        uint8_t b = *t->p++;
-        r |= (uint32_t)(b & 0x7F) << s;
-        if (!(b & 0x80)) { *v = r; return true; }
-    }
-    t->bad = true;
-    return false;
+    double m = 0;
+    for (int i = a; i < b; i++) m += geo_distance_m(pts[i].lat, pts[i].lon, pts[i + 1].lat, pts[i + 1].lon);
+    return m;
 }
 
-static int32_t unzig(uint32_t v) { return (int32_t)(v >> 1) ^ -(int32_t)(v & 1); }
-
-bool amv_tile_open(amv_tile_t *t, const uint8_t *blob, size_t len)
+void fmt_distance(double m, char *b, size_t len)
 {
-    memset(t, 0, sizeof(*t));
-    t->p = blob;
-    t->end = blob + len;
-    if (!varint(t, &t->n_names)) return false;
-    t->names = t->p;
-    for (uint32_t i = 0; i < t->n_names; i++) {   // skip the name table
-        uint32_t l;
-        if (!varint(t, &l) || (size_t)(t->end - t->p) < l) { t->bad = true; return false; }
-        t->p += l;
-    }
-    return varint(t, &t->left);
-}
-
-static bool amv_name(const amv_tile_t *t, uint32_t i, const uint8_t **s, uint32_t *len)
-{
-    amv_tile_t c = *t;
-    c.p = t->names;
-    for (uint32_t k = 0; k <= i; k++) {
-        uint32_t l;
-        if (!varint(&c, &l) || (size_t)(c.end - c.p) < l) return false;
-        if (k == i) { *s = c.p; *len = l; return true; }
-        c.p += l;
-    }
-    return false;
-}
-
-bool amv_next(amv_tile_t *t, amv_feature_t *f, int16_t *xy, uint32_t max)
-{
-    if (t->bad || !t->left) return false;
-    if (t->end - t->p < 2) { t->bad = true; return false; }
-    memset(f, 0, sizeof(*f));
-    f->kind = *t->p++;
-    uint8_t flags = *t->p++;
-    f->area = flags & 2;
-    if (flags & 1) {
-        uint32_t ni;
-        if (!varint(t, &ni) || ni >= t->n_names || !amv_name(t, ni, &f->name, &f->name_len)) { t->bad = true; return false; }
-        f->named = true;
-    }
-    if (!varint(t, &f->n)) return false;
-    int32_t x = 0, y = 0;
-    for (uint32_t i = 0; i < f->n; i++) {
-        uint32_t dx, dy;
-        if (!varint(t, &dx) || !varint(t, &dy)) return false;
-        x += unzig(dx);
-        y += unzig(dy);
-        if (i < max) {
-            xy[2 * i] = (int16_t)(x < -32768 ? -32768 : x > 32767 ? 32767 : x);
-            xy[2 * i + 1] = (int16_t)(y < -32768 ? -32768 : y > 32767 ? 32767 : y);
-        }
-    }
-    t->left--;
-    return true;
-}
-
-/* ---------------- map catalog ---------------- */
-
-int catalog_parse(char *t, map_entry_t *out, int max)
-{
-    int n = 0;
-    while (t && *t && n < max) {
-        char *nl = strchr(t, '\n');
-        if (nl) *nl = 0;
-        char *cr = strchr(t, '\r');
-        if (cr) *cr = 0;
-        if (*t && *t != '#') {
-            char *f[6];
-            int k = 0;
-            char *p = t;
-            for (; k < 6 && p; k++) {
-                f[k] = p;
-                char *bar = strchr(p, '|');
-                if (bar) *bar = 0;
-                p = bar ? bar + 1 : NULL;
-            }
-            if (k == 6 && *f[0] && *f[1] && *f[2] && *f[3]) {
-                out[n] = (map_entry_t){f[0], f[1], f[2], f[3], strtoull(f[4], NULL, 10), (uint32_t)strtoul(f[5], NULL, 10)};
-                n++;
-            }
-        }
-        t = nl ? nl + 1 : NULL;
-    }
-    return n;
-}
-
-bool text_match(const char *hay, const char *needle)
-{
-    if (!needle || !*needle) return true;
-    if (!hay) return false;
-    size_t nl = strlen(needle);
-    for (const char *h = hay; *h; h++) {
-        size_t i = 0;
-        while (i < nl && h[i] && tolower((unsigned char)h[i]) == tolower((unsigned char)needle[i])) i++;
-        if (i == nl) return true;
-    }
-    return false;
+    int r = m < 10 ? (int)(m + 0.5) : (int)(m / 10 + 0.5) * 10;   // metres, to 10 m from 10 m up
+    if (r < 1000) snprintf(b, len, "%d m", r);
+    else if (m < 9950) snprintf(b, len, "%.1f km", m / 1000);
+    else snprintf(b, len, "%d km", (int)(m / 1000 + 0.5));
 }
 
 void fmt_bytes(uint64_t n, char *b, size_t len)

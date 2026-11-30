@@ -14,7 +14,6 @@ extern int64_t sim_now_us;
 extern float sim_volts;
 extern bool sim_packs;
 extern int sim_gps;
-extern char sim_dl_path[128];
 extern int sim_battery, sim_charging, sim_boot_held, sim_pwr_held, sim_media, sim_ota_progress;
 extern bool sim_sd;
 extern wifi_state_t sim_wifi;
@@ -50,7 +49,7 @@ static void ev(ev_t e, int x, int y)
 }
 
 // home ring: the order of main/apps/home.c
-enum { A_PENDANT, A_GALLERY, A_UPLOAD, A_DICE, A_CLOCK, A_SETTINGS, A_INFO, A_CALENDAR, A_TAROT, A_MAP, A_COUNT };
+enum { A_PENDANT, A_GALLERY, A_UPLOAD, A_DICE, A_CLOCK, A_SETTINGS, A_INFO, A_CALENDAR, A_TAROT, A_TRAIL, A_COUNT };
 static int home_sel;
 static void open_app(int a)
 {
@@ -321,61 +320,60 @@ int main(int argc, char **argv)
     ev(EV_BOOT_CLICK, 0, 0);
     g_set.tarot_three = 0;
 
-    // map: looking for satellites, then the position on the made-up town, zoomed in, details
+    // trail: the menu (a saved trail and a place), back along the trail, recording, a place,
+    // the GPS details, saving a place (the keyboard), deleting
     sim_gps = 1;
-    open_app(A_MAP);
-    shot("52_map_searching");
+    open_app(A_TRAIL);
+    run(300);
+    shot("52_trail_menu");
+    ev(EV_TAP, SCR_C, SCR_C);          // retrace your steps
+    run(300);
+    shot("53_trail_back_searching");
     sim_gps = 2;                       // a fix, direction not known yet: north up, "walk"
     run(600);
-    shot("53_map");
-    sim_gps = 3;                       // walking north-east: the map turns, street names
-    for (int i = 0; i < 4; i++) ev(EV_DIAL_CW, 400, 200);
-    run(1600);
-    shot("54_map_walking");
-    for (int i = 0; i < 16; i++) ev(EV_DIAL_CCW, 400, 200);   // far out: the overview level
-    run(1600);
-    shot("54b_map_far");
+    shot("54_trail_back_north");
+    sim_gps = 3;                       // walking: direction up
+    run(600);
+    shot("54b_trail_back");
+    ev(EV_BOOT_CLICK, 0, 0);
+    ev(EV_DIAL_CW, 400, 200);          // continue the trail: recording
+    ev(EV_TAP, SCR_C, SCR_C);
+    run(600);
+    shot("55_trail_recording");
+    ev(EV_TAP, SCR_C, 350);            // stop
+    run(300);
+    shot("55b_trail_stopped");
+    ev(EV_BOOT_CLICK, 0, 0);
+    run(300);
+    for (int i = 0; i < 3; i++) ev(EV_DIAL_CW, 400, 200);   // the parked car
+    run(300);
+    shot("56_trail_menu_place");
+    ev(EV_TAP, SCR_C, SCR_C);
+    run(600);
+    shot("56b_trail_place");
+    ev(EV_BOOT_CLICK, 0, 0);
+    for (int i = 0; i < 3; i++) ev(EV_DIAL_CW, 400, 200);   // GPS details, then the QR
+    ev(EV_TAP, SCR_C, SCR_C);
+    shot("57_gps_details");
     for (int i = 0; i < 12; i++) ev(EV_DIAL_CW, 400, 200);
     ev(EV_TAP, SCR_C, SCR_C);
-    shot("55_map_details");
-    for (int i = 0; i < 12; i++) ev(EV_DIAL_CW, 400, 200);   // the last item: diagnostics as QR
+    shot("57b_gps_qr");
     ev(EV_TAP, SCR_C, SCR_C);
-    shot("55b_map_qr");
+    ev(EV_BOOT_CLICK, 0, 0);
+    for (int i = 0; i < 3; i++) ev(EV_DIAL_CCW, 400, 200);   // save this place: a fix, then its name
+    run(300);
     ev(EV_TAP, SCR_C, SCR_C);
+    run(600);
+    shot("58_trail_save_name");
+    ev(EV_BOOT_CLICK, 0, 0);           // cancelled
+    run(600);
+    ev(EV_DIAL_CW, 400, 200); ev(EV_DIAL_CW, 400, 200);    // delete saved
+    ev(EV_TAP, SCR_C, SCR_C);
+    run(300);
+    shot("59_trail_delete");
     ev(EV_BOOT_CLICK, 0, 0);
     ev(EV_BOOT_CLICK, 0, 0);
     sim_gps = 0;
-
-    // Settings › Maps: installed maps, then continent > country > area and one area
-    ui_push(&scr_maps, NULL);
-    run(300);
-    shot("56_maps_settings");
-    ev(EV_DIAL_CW, 400, 200); ev(EV_DIAL_CW, 400, 200);   // down the list: the incomplete map
-    run(600);
-    shot("56b_maps_settings_partial");
-    ev(EV_DIAL_CCW, 400, 200); ev(EV_DIAL_CCW, 400, 200);
-    run(600);
-    ev(EV_TAP, SCR_C, SCR_C);          // download maps: the continents
-    run(500);
-    ev(EV_DIAL_CW, 400, 200); ev(EV_DIAL_CW, 400, 200);
-    shot("57_maps_continents");
-    ev(EV_TAP, SCR_C, SCR_C);          // Europe: the countries
-    ev(EV_DIAL_CW, 400, 200); ev(EV_DIAL_CW, 400, 200);
-    ev(EV_TAP, SCR_C, SCR_C);          // Italy: the areas
-    ev(EV_DIAL_CW, 400, 200); ev(EV_DIAL_CW, 400, 200);
-    shot("58_maps_areas");
-    ev(EV_TAP, SCR_C, SCR_C);          // Centro
-    run(300);
-    shot("59_maps_area");
-    ev(EV_TAP, SCR_C, SCR_C);          // download: it goes on in the background
-    run(300);
-    shot("59b_maps_downloading");
-    for (int i = 0; i < 5; i++) ev(EV_BOOT_CLICK, 0, 0);
-    ui_push(&scr_maps, NULL);          // back in Settings › Maps: the download on top
-    run(300);
-    shot("59c_maps_settings_downloading");
-    ev(EV_BOOT_CLICK, 0, 0);
-    sim_dl_path[0] = 0;
 
     // Info: the last restart, a crash during a download
     ui_push(&scr_info, NULL);

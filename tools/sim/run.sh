@@ -18,8 +18,8 @@ if [ ! -f obj/liblvgl.a ]; then
     wait
     ar rcs obj/liblvgl.a obj/*.o
 fi
-APPS="dice home gallery upload clock info quick settings_app keyboard wifi ota_app calendar battery_off tarot map maps_app"
-SRC="$M/ui.c $M/menu.c $M/i18n.c $M/core.c $M/power.c $M/vmap.c $M/fonts/*.c"
+APPS="dice home gallery upload clock info quick settings_app keyboard wifi ota_app calendar battery_off tarot trail_app"
+SRC="$M/ui.c $M/menu.c $M/i18n.c $M/core.c $M/power.c $M/trail.c $M/fonts/*.c"
 for a in $APPS; do SRC="$SRC $M/apps/$a.c"; done
 # the tarot pack, drawn once, with its JPEGs turned into raw RGB565 for the stubs
 if [ ! -f obj/packs/tarot/cards.txt ]; then
@@ -37,11 +37,23 @@ for f in glob.glob('obj/packs/tarot/**/*.jpg', recursive=True):
     open(f, 'wb').write(px)
 PY
 fi
-# the vector map of a made-up town (tools/sim/sample.amv, from sample_map.py + make_vector.py)
-mkdir -p obj/maps && cp sample.amv obj/maps/ && cp sample_catalog.txt obj/maps/catalog.txt
-# an incomplete download (Settings › Maps lists it, the area list shows its percentage)
-head -c 1500000 sample.amv > obj/maps/europe-malta.amv.part 2>/dev/null; printf "Malta \302\267 Malta" > obj/maps/europe-malta.amv.txt
-gcc $CFLAGS -I$M -I$M/apps -DMAPS_DIR=\"obj/maps\" $SRC stubs.c sim_main.c obj/liblvgl.a -lm -o obj/sim
+# a walked trail that ends where the simulated GPS is (Milan), and a saved place
+rm -rf obj/trail && mkdir -p obj/trail
+python3 - <<'PY'
+import math
+pts = []
+lat, lon = 45.4602, 9.1838
+for i in range(40):   # a winding walk north-east, a point every 30 s
+    pts.append((lat, lon, 1764500000 + i * 30))
+    a = math.radians(40 + 35 * math.sin(i / 4))
+    lat += 0.000105 * math.cos(a); lon += 0.000148 * math.sin(a)
+end = pts[-1]
+dl, dn = 45.4642 - end[0], 9.19 - end[1]
+pts = [(la + dl * i / 39, lo + dn * i / 39, t) for i, (la, lo, t) in enumerate(pts)]
+open('obj/trail/track.txt', 'w').write(''.join('%.6f,%.6f,%d\n' % p for p in pts))
+open('obj/trail/places.txt', 'w').write('45.466100,9.195200,1764496800,Parcheggio\n')
+PY
+gcc $CFLAGS -I$M -I$M/apps -DTRAIL_DIR=\"obj/trail\" $SRC stubs.c sim_main.c obj/liblvgl.a -lm -o obj/sim
 rm -f out/*.ppm out/*.png
 ./obj/sim
 python3 - <<'PY'

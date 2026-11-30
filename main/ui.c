@@ -4,6 +4,7 @@
 #include "board.h"
 #include "gps.h"
 #include "packs.h"
+#include "trail.h"
 #include "ota.h"
 #include "power.h"
 #include "settings.h"
@@ -230,9 +231,10 @@ static void status_update(void)
     char t[16], b[48];
     ui_time_str(t, sizeof(t));
     int p = power_battery_percent();
-    if (power_charging()) snprintf(b, sizeof(b), "%s  " IC_BOLT, t);
-    else if (p >= 0 && p <= 15) snprintf(b, sizeof(b), "%s  " IC_BAT_0, t);
-    else snprintf(b, sizeof(b), "%s", t);
+    const char *walk = trail_recording() ? IC_WALK "  " : "";   // a trail being recorded
+    if (power_charging()) snprintf(b, sizeof(b), "%s%s  " IC_BOLT, walk, t);
+    else if (p >= 0 && p <= 15) snprintf(b, sizeof(b), "%s%s  " IC_BAT_0, walk, t);
+    else snprintf(b, sizeof(b), "%s%s", walk, t);
     ui_set_text(status_lbl, b);
 }
 

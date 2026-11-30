@@ -12,6 +12,7 @@
 #include "power.h"
 #include "sd.h"
 #include "settings.h"
+#include "trail.h"
 #include "ui.h"
 #include "wifi_mgr.h"
 
@@ -37,6 +38,7 @@ void app_main(void)
     board_gps_enable(false);   // -G: the Map app switches the GPS on while it is open
     power_init();         // charger for the battery in use, frequency scaling, light sleep
     sd_mount();
+    trail_init();         // also clears the vector maps of earlier versions
     media_scan();
 
     display_init(g_set.rotation);

@@ -169,72 +169,35 @@ void  heading_gyro(heading_t *h, float rate_dps, float dt);
 void  heading_course(heading_t *h, float course, float speed_kmh);
 void  heading_still(heading_t *h, float rate_dps, float dt);   // not moving: learn the drift
 
-/* map tiles: Web Mercator, 256 px tiles at zoom z (as OpenStreetMap) */
-void   map_project(double lat, double lon, int z, double *px, double *py);   // global pixels
 double geo_distance_m(double lat1, double lon1, double lat2, double lon2);
+// compass bearing from point 1 to point 2: 0 = north, clockwise, 0..360
+double geo_bearing_deg(double lat1, double lon1, double lat2, double lon2);
 
-/* ---- vector maps ----
- * One .amv file per area (tools/maps/make_vector.py, from OpenStreetMap), little-endian:
- *   0   "AMV1"
- *   4   u32 tile count
- *   8   i32 south, west, north, east (degrees x 1e6)
- *   24  u32 data date (YYYYMMDD)
- *   28  u32 reserved
- *   32  index: count x { u8 level, u8 0, u16 0, u32 x, u32 y, u32 offset, u32 size },
- *       sorted by level, x, y (level = the Web Mercator zoom of the tile: 8, 11 or 14)
- *   ... tile blobs
- * A tile blob:
- *   varint name count, then each name: varint length, UTF-8 bytes
- *   varint feature count, then each feature:
- *     u8 kind (AMV_*), u8 flags (bit 0: has a name, bit 1: closed area)
- *     [varint name index]
- *     varint point count, then points as zigzag varint deltas from (0, 0), in 1/4096 of the
- *     tile (lines are clipped a little outside the tile, so values can be slightly < 0 or > 4096)
- */
-enum { AMV_MOTORWAY = 0, AMV_PRIMARY, AMV_SECONDARY, AMV_TERTIARY, AMV_STREET, AMV_SERVICE, AMV_PATH,
-       AMV_RAIL, AMV_RIVER, AMV_STREAM, AMV_WATER, AMV_GREEN, AMV_BUILDING, AMV_KINDS };
-#define AMV_HEADER 32
-#define AMV_ENTRY  20
-#define AMV_UNITS  4096
+/* ---- trail (Trail app): a point every TRAIL_EVERY_S while walking, saved places ----
+ * One per line on the microSD: "lat,lon,time" (track) or "lat,lon,time,name" (places),
+ * degrees with 6 decimals, time in Unix seconds (0 if the clock is not set). */
+#define TRAIL_EVERY_S 30
+#define TRAIL_MIN_M   8          // closer than this to the last point: not worth a new one
+#define TRAIL_REACH_M 20         // a point counts as reached this close
+#define PLACE_NAME    32
+typedef struct { double lat, lon; uint32_t t; } geo_pt_t;
 
-typedef struct { uint8_t level; uint32_t x, y, offset, size; } amv_entry_t;
-typedef struct { uint32_t count, date; int32_t s, w, n, e; } amv_header_t;
-
-bool amv_parse_header(const uint8_t *b, size_t len, uint32_t file_size, amv_header_t *out);
-// entry i of an index already in memory (index = file bytes from AMV_HEADER)
-void amv_entry(const uint8_t *index, uint32_t i, amv_entry_t *out);
-// binary search: the entry of tile (level, x, y), -1 if the file does not have it
-int  amv_find(const uint8_t *index, uint32_t count, int level, uint32_t x, uint32_t y);
-
-typedef struct {
-    const uint8_t *p, *end;
-    const uint8_t *names;      // start of the name table
-    uint32_t n_names, left;    // names, features still to read
-    bool bad;
-} amv_tile_t;
-
-typedef struct {
-    uint8_t kind;
-    bool area, named;
-    const uint8_t *name;       // UTF-8, not 0-terminated
-    uint32_t name_len;
-    uint32_t n;                // points (only the first `max` are stored)
-} amv_feature_t;
-
-bool amv_tile_open(amv_tile_t *t, const uint8_t *blob, size_t len);
-// next feature: its points go into xy[2 * i], xy[2 * i + 1] (max points); false at the end or
-// on a damaged blob (t->bad)
-bool amv_next(amv_tile_t *t, amv_feature_t *f, int16_t *xy, uint32_t max);
-
-/* ---- map catalog ----
- * catalog.txt of the "maps" release (tools/maps/build_catalog.py), one map per line:
- *   continent|country|area|file|bytes|date        ('#' starts a comment)
- * parsed in place (the text is cut into strings). */
-typedef struct { char *continent, *country, *area, *file; uint64_t bytes; uint32_t date; } map_entry_t;
-
-int  catalog_parse(char *text, map_entry_t *out, int max);
-// case-insensitive substring (ASCII letters; anything else compared as is); "" matches all
-bool text_match(const char *hay, const char *needle);
+// name: NULL for a track point; commas and line breaks in it become spaces
+int  geo_pt_format(const geo_pt_t *p, const char *name, char *buf, size_t n);
+// name may be NULL; false on a malformed line
+bool geo_pt_parse(const char *line, geo_pt_t *p, char *name, size_t name_n);
+// a new track point now? (time since the last one and distance from it; last NULL: yes)
+bool trail_should_add(const geo_pt_t *last, double lat, double lon, uint32_t now_s, uint32_t every_s, double min_m);
+// the index of the point nearest to (lat, lon), -1 if none
+int  geo_nearest(const geo_pt_t *pts, int n, double lat, double lon);
+// going back along a track toward pts[0]: the point to walk to after cur. The first point
+// (from the start) within reach_m is reached and the one before it becomes the target (so a
+// shortcut skips ahead); -1 = back at the start; cur when nothing is in reach
+int  backtrack_next(const geo_pt_t *pts, int n, int cur, double lat, double lon, double reach_m);
+// length of the track from point a to point b (a <= b)
+double track_length_m(const geo_pt_t *pts, int a, int b);
+// "850 m", "1.2 km", "12 km"
+void fmt_distance(double m, char *buf, size_t len);
 // "312 MB", "1.4 GB", "850 KB"
 void fmt_bytes(uint64_t n, char *buf, size_t len);
 

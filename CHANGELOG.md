@@ -5,6 +5,19 @@ number of the published release (`0.1.<build>`).
 
 ## Next
 
+- **Trail** replaces the Map app (the vector maps were too heavy to download and to draw):
+  - record a walk: a point every 30 s while moving, also with the app closed and the screen
+    off (a walking figure next to the clock), saved on the microSD as it grows; continue it
+    after a restart or start a new one;
+  - **Retrace your steps**: the walked line around the pendant and a dot on the rim toward the
+    next point back, with the distance left; direction up once calibrated, north up and a hint
+    to walk until then;
+  - **Save this place** (a parked car) with a name, then walk to it as the crow flies; saved
+    places show their distance in the menu; delete places and the trail;
+  - GPS details and the diagnostics QR stay.
+- The GPS is reference-counted (`gps_start`/`gps_stop`), so the recorder and a page can share it.
+- Removed: vector maps (renderer, Settings › Maps, `tools/maps`, the `maps` workflow). Their
+  files in `/amulet/maps` are deleted from the card at start-up.
 - Downloads (maps, packs, firmware) keep the screen on: no idle timeout while one runs.
 - Stability review:
   - Map: road names are copied for the labels. They used to point into tiles that could leave
