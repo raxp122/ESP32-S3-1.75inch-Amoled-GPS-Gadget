@@ -13,6 +13,7 @@
 #include "sd.h"
 #include "settings.h"
 #include "trail.h"
+#include "diag.h"
 #include "ui.h"
 #include "wifi_mgr.h"
 
@@ -32,6 +33,7 @@ static void time_from_rtc(void)
 
 void app_main(void)
 {
+    diag_boot();          // what happened before this start (crash, hang)
     board_init();
     settings_load();
     time_from_rtc();
@@ -46,6 +48,7 @@ void app_main(void)
     ui_init();            // also sets the time zone
     display_unlock();
     display_start_task();
+    diag_start_watch();   // a stuck LVGL task: restart with a record instead of a frozen screen
     vTaskDelay(pdMS_TO_TICKS(120));   // light up after the first frame
     ui_apply_brightness();
 

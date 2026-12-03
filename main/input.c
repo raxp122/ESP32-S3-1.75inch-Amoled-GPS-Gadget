@@ -6,6 +6,7 @@
 //   - otherwise a quick move                            -> EV_SWIPE_*
 //   - no movement: tap, double tap, long press
 #include "input.h"
+#include "diag.h"
 #include "board.h"
 #include "display.h"
 #include <math.h>
@@ -205,6 +206,7 @@ int input_pwr_held_ms(void) { return pwr.down && !pwr.fired ? (int)((esp_timer_g
 
 static void poll_cb(lv_timer_t *t)
 {
+    diag_phase("input");
     int64_t now = esp_timer_get_time();
     if (touch_err_run >= 25 && now - touch_recover_us > 3000000) {
         touch_recover_us = now;

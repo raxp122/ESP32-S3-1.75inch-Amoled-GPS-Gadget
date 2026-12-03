@@ -125,7 +125,6 @@ void ui_apply_brightness(void);
 enum { OFF_NONE, OFF_BUTTON, OFF_BATTERY, OFF_MENU };
 void ui_power_off(int why);
 int  ui_last_off(void);              // OFF_* of the last power off (OFF_NONE: not by us)
-const char *ui_last_screen(void);    // the screen open before this start ("" unknown)
 
 /* ---- look ---- */
 lv_color_t ui_accent(void);

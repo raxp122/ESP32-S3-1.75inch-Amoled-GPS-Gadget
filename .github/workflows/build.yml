@@ -60,6 +60,7 @@ jobs:
         run: |
           sudo chown -R "$(id -u)" build . || true
           cp build/amuletos.bin amulet-app.bin
+          cp build/amuletos.elf amulet.elf   # decodes the crash addresses of Info › Last restart
           echo "{\"version\":\"${{ steps.ver.outputs.v }}\"}" > version.json
 
       - uses: actions/upload-artifact@v4
@@ -92,6 +93,7 @@ jobs:
           files: |
             amulet.bin
             amulet-app.bin
+            amulet.elf
             version.json
             packs/*.amp
 
