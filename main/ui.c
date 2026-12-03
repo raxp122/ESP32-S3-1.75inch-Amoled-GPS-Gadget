@@ -16,6 +16,7 @@
 #include <stdlib.h>
 #include "esp_log.h"
 #include "esp_system.h"
+#include "esp_attr.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -289,9 +290,41 @@ static void power_off_check(lv_timer_t *t)
     ui_toast(T(S_USB_STAYS_ON));
 }
 
-void ui_power_off(void)
+/* ---- what happened before this start: the screen open (kept over a crash, not over a power
+ * off) and why the pendant was switched off (NVS) ---- */
+#define CRUMB_MAGIC 0x5C4EE17Au
+typedef struct { uint32_t magic; char name[20]; } screen_crumb_t;
+static RTC_NOINIT_ATTR screen_crumb_t crumb;
+static char last_screen[20];
+static int last_off;
+
+static void crumb_boot(void)
 {
-    ESP_LOGW(TAG, "power off");
+    if (crumb.magic == CRUMB_MAGIC && esp_reset_reason() != ESP_RST_POWERON) {
+        memcpy(last_screen, crumb.name, sizeof(last_screen));
+        last_screen[sizeof(last_screen) - 1] = 0;
+    }
+    uint8_t why = 0;
+    if (settings_blob_load("offwhy", &why, 1)) {
+        last_off = why;
+        settings_blob_save("offwhy", NULL, 0);
+    }
+}
+
+static void crumb_screen(const char *name)
+{
+    crumb.magic = CRUMB_MAGIC;
+    snprintf(crumb.name, sizeof(crumb.name), "%s", name ? name : "");
+}
+
+const char *ui_last_screen(void) { return last_screen; }
+int ui_last_off(void) { return last_off; }
+
+void ui_power_off(int why)
+{
+    ESP_LOGW(TAG, "power off (%d)", why);
+    uint8_t w = (uint8_t)why;
+    settings_blob_save("offwhy", &w, 1);
     if (display_direct_on()) display_direct_end();
     lv_obj_t *top = lv_layer_top();
     lv_obj_t *bye = lv_obj_create(top);
@@ -308,6 +341,7 @@ void ui_power_off(void)
     vTaskDelay(pdMS_TO_TICKS(900));
     board_power_off();
     vTaskDelay(pdMS_TO_TICKS(1500));
+    settings_blob_save("offwhy", NULL, 0);   // still on (USB): not switched off after all
     lv_obj_delete(bye);
     lv_timer_create(power_off_check, 10, NULL);
 }
@@ -327,6 +361,7 @@ static void build(void)
     lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
     input_set_double_tap(s->flags & SCR_DTAP);
     touch_policy();
+    crumb_screen(s->name);
     s->enter(scr, stack[depth - 1].arg);
     // straight switch: a fade redraws the whole screen for several frames (tearing on this
     // panel, and battery)
@@ -382,7 +417,7 @@ static bool is_touch_ev(ev_t e) { return e >= EV_TAP && e <= EV_DIAL_CCW; }
 
 static void on_event(ev_t e, int x, int y)
 {
-    if (e == EV_PWR_LONG) { ui_power_off(); return; }
+    if (e == EV_PWR_LONG) { ui_power_off(OFF_BUTTON); return; }
     if (off) {
         if (e == EV_PWR_CLICK) { ui_wake(); return; }
         if (!locked && (e == EV_TOUCH_DOWN || e == EV_BOOT_CLICK)) {
@@ -463,6 +498,7 @@ static void hold_cb(lv_timer_t *t) { hold_update(); }
 
 void ui_init(void)
 {
+    crumb_boot();
     ui_apply_tz();
     overlays_create();
     input_init(on_event);

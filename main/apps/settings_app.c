@@ -207,7 +207,7 @@ static menu_t ota_menu = {S_SET_UPDATES, ota_items, 2, 0};
 /* ---------------- System ---------------- */
 
 static void s_restart(void) { settings_save(); esp_restart(); }
-static void s_off(void) { ui_power_off(); }
+static void s_off(void) { ui_power_off(OFF_MENU); }
 static void s_reset(void)
 {
     settings_reset();

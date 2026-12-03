@@ -223,6 +223,8 @@ static void shake_cb(lv_timer_t *t)
     static uint32_t first, cooldown;
     static int hits;
     vec3_t a;
+    lv_timer_set_period(t, ui_is_off() ? 1000 : 40);   // the screen off: no draws, the chip sleeps
+    if (ui_is_off()) { hits = 0; return; }
     if (st == ST_DOWNLOAD || !board_imu_accel(&a)) return;
     uint32_t now = lv_tick_get();
     if ((int32_t)(now - cooldown) < 0) return;
