@@ -5,6 +5,11 @@ number of the published release (`0.1.<build>`).
 
 ## Next
 
+- Crash record fixes: a cache error (no CPU to blame) made the record itself fail inside the
+  panic handler, so the addresses of the real crash were lost. Now the addresses come first, the
+  core is checked, and for a cache error the error type (illegal access status), the MMU fault
+  address and the access status of both cores are kept and shown in the QR.
+
 - Crash and hang diagnostics (`main/diag.*`):
   - after a crash, the task, the exception and the first return addresses are kept in RTC
     memory (the ESP-IDF panic handler is wrapped). Info › Last restart shows the screen that was

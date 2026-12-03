@@ -77,8 +77,8 @@ static void v_restart(char *b, int n)
 // the record of the last restart as a QR code, to send it (decoded with the release's amulet.elf)
 static void q_enter(lv_obj_t *root, void *arg)
 {
-    static char t[400];
-    char d[200], why[96];
+    static char t[512];
+    char d[300], why[96];
     diag_last(d, sizeof(d));
     v_restart(why, sizeof(why));
     snprintf(t, sizeof(t), "AmuletOS %s restart %d\n%s\n%s", ota_current(), (int)esp_reset_reason(), why, d[0] ? d : "-");

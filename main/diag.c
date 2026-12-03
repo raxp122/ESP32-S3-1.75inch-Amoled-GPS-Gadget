@@ -13,6 +13,9 @@
 #include "esp_private/panic_internal.h"
 #include "xtensa_context.h"
 #include "esp_cpu_utils.h"
+#include "esp_private/panic_reason.h"
+#include "soc/extmem_reg.h"
+#include "soc/soc.h"
 
 static const char *TAG = "diag";
 
@@ -24,6 +27,8 @@ typedef struct {
     uint8_t panicked, hang;
     char task[12], reason[24];
     uint32_t pc[N_PC];
+    uint8_t cache_err;               // the cache error interrupt: details below
+    uint32_t ilg, mmu_vaddr, mmu_content, acs0, acs1;
 } rec_t;
 
 static RTC_NOINIT_ATTR rec_t rec;   // this run
@@ -81,19 +86,37 @@ void diag_start_watch(void)
 void __real_esp_panic_handler(panic_info_t *info);
 void __wrap_esp_panic_handler(panic_info_t *info)
 {
-    rec.panicked = 1;
-    TaskHandle_t h = xTaskGetCurrentTaskHandleForCore(info->core);
-    const char *tn = h ? pcTaskGetName(h) : NULL;
-    for (size_t i = 0; i < sizeof(rec.task) - 1; i++) { rec.task[i] = tn ? tn[i] : 0; if (!rec.task[i]) break; }
-    const char *rs = info->reason ? info->reason : "";
-    for (size_t i = 0; i < sizeof(rec.reason) - 1; i++) { rec.reason[i] = rs[i]; if (!rs[i]) break; }
-    const XtExcFrame *f = info->frame;
-    if (f) {
-        esp_backtrace_frame_t bt = {.pc = f->pc, .sp = f->a1, .next_pc = f->a0, .exc_frame = (void *)f};
-        rec.pc[0] = esp_cpu_process_stack_pc(bt.pc);
-        for (int i = 1; i < N_PC && bt.next_pc; i++) {
-            if (!esp_backtrace_get_next_frame(&bt)) break;
-            rec.pc[i] = esp_cpu_process_stack_pc(bt.pc);
+    // the first panic only (a fault in here would come back with a different story), and
+    // nothing that can assert: the addresses first, then the details
+    if (!rec.panicked) {
+        rec.panicked = 1;
+        const XtExcFrame *f = info->frame;
+        if (f) {
+            esp_backtrace_frame_t bt = {.pc = f->pc, .sp = f->a1, .next_pc = f->a0, .exc_frame = (void *)f};
+            rec.pc[0] = esp_cpu_process_stack_pc(bt.pc);
+            for (int i = 1; i < N_PC && bt.next_pc; i++) {
+                if (!esp_backtrace_get_next_frame(&bt)) break;
+                rec.pc[i] = esp_cpu_process_stack_pc(bt.pc);
+            }
+            // the cache error: which access went wrong (illegal: no CPU to blame, e.g. an
+            // unmapped address or a write to flash-mapped memory)
+            if (info->pseudo_excause && f->exccause == PANIC_RSN_CACHEERR) {
+                rec.cache_err = 1;
+                rec.ilg = REG_READ(EXTMEM_CACHE_ILG_INT_ST_REG);
+                rec.mmu_vaddr = REG_READ(EXTMEM_CACHE_MMU_FAULT_VADDR_REG);
+                rec.mmu_content = REG_READ(EXTMEM_CACHE_MMU_FAULT_CONTENT_REG);
+                rec.acs0 = REG_READ(EXTMEM_CORE0_ACS_CACHE_INT_ST_REG);
+                rec.acs1 = REG_READ(EXTMEM_CORE1_ACS_CACHE_INT_ST_REG);
+            }
+        }
+        const char *rs = info->reason ? info->reason : "";
+        for (size_t i = 0; i < sizeof(rec.reason) - 1; i++) { rec.reason[i] = rs[i]; if (!rs[i]) break; }
+        if (info->core >= 0 && info->core < portNUM_PROCESSORS) {
+            TaskHandle_t h = xTaskGetCurrentTaskHandleForCore(info->core);
+            const char *tn = h ? pcTaskGetName(h) : NULL;
+            for (size_t i = 0; i < sizeof(rec.task) - 1; i++) { rec.task[i] = tn ? tn[i] : 0; if (!rec.task[i]) break; }
+        } else {
+            memcpy(rec.task, "?", 2);
         }
     }
     __real_esp_panic_handler(info);
@@ -110,5 +133,9 @@ void diag_last(char *b, size_t n)
     if (last.panicked && o < n) {
         o += snprintf(b + o, n - o, " | %s %s", last.task, last.reason);
         for (int i = 0; i < N_PC && last.pc[i] && o < n; i++) o += snprintf(b + o, n - o, " %08lx", (unsigned long)last.pc[i]);
+        if (last.cache_err && o < n)
+            o += snprintf(b + o, n - o, " | ilg %lx mmu %08lx %lx acs %lx %lx", (unsigned long)last.ilg,
+                          (unsigned long)last.mmu_vaddr, (unsigned long)last.mmu_content, (unsigned long)last.acs0,
+                          (unsigned long)last.acs1);
     }
 }
