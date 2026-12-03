@@ -198,8 +198,8 @@ flies. Black screen, a thin line and a dot on the rim, so the AMOLED stays mostl
 - **Save this place** (a parked car...): waits for a good fix, then asks for a name (keyboard;
   empty: "Place N"). A saved place shows its distance in the menu; a tap opens a compass: the
   rose turns with you and a needle points to the place as the crow flies, with the distance in
-  the middle (arrived within 15 m). **Delete saved** removes places and the
-  trail. Places live in `/amulet/trail/places.txt`.
+  the middle (arrived within 15 m). **Manage saved** renames or deletes a place
+  and deletes the trail. Places live in `/amulet/trail/places.txt`.
 - **GPS details**: coordinates, speed, direction and whether it is calibrated, satellites,
   accuracy, altitude, UTC time, messages, the I2C link, and a QR code with the diagnostics.
 - **Direction without a compass**: the board has no magnetometer. While walking the GPS course
@@ -232,7 +232,7 @@ downloaded again. Format: `main/core.h`.
 | Gesture | Action |
 |---|---|
 | Tap / shake the pendant | roll (the die rattles, then lands) |
-| Swipe left / right, or tap a die on the lower edge | d4, d6, d8, d10, d12, d20, d100 |
+| Swipe right / left, or tap a die on the lower edge | next / previous die: d4, d6, d8, d10, d12, d20, d100 |
 | Bezel | more / fewer dice (1 to 20); in Daggerheart the modifier |
 | Swipe up / down | roll mode: normal, advantage, disadvantage (d20: roll twice, keep the higher / lower), Daggerheart, Daggerheart +d6, Daggerheart -d6 |
 | Long press | options |
@@ -243,11 +243,19 @@ The total says *with Hope* or *with Fear* after the higher die; doubles are a **
 Advantage adds a d6, disadvantage takes one away; the modifier counts too.
 
 A natural 20 turns gold, a natural 1 red. With several dice (or advantage) the single dice are
-listed under the total, discarded ones in brackets. Options: number of dice, modifier (−20 to
+listed under the total, discarded ones in brackets; from 7 values on the die outline makes room
+and they are shown in rows across the screen. Options: number of dice, modifier (−20 to
 +30), roll mode, **saved rolls** (up to 6, e.g. "8d6" for a fireball), **ability scores**
 (4d6 drop the lowest, six times, with the D&D modifiers; tap to roll again), **history** of the
-last 30 rolls, shake to roll on/off. Rolls use the ESP32's hardware random generator without
-modulo bias.
+last 30 rolls, **roll statistics**, shake to roll on/off. Rolls use the ESP32's hardware random
+generator without modulo bias.
+
+**Roll statistics** count every die ever rolled (dropped ones too), per type, in the NVS. Each die
+shows its mean against the expected one; a tap shows how often each face came up against the
+expected line, with a chi-square verdict (fair / uneven / too few rolls, at least 5 per face).
+**Luck** (0-100) is where all the rolls together sit on the normal curve: 50 is exactly average,
+84 one standard deviation above. With a microSD, every roll is also appended to
+`/amulet/dice/rolls.csv` (time, dice, values, total).
 
 ## Battery
 

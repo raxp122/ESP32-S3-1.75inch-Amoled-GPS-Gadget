@@ -247,7 +247,7 @@ int main(int argc, char **argv)
     run(900);
     shot("32_dice_advantage");
     ev(EV_SWIPE_DOWN, SCR_C, 300);     // normal again
-    for (int i = 0; i < 4; i++) ev(EV_SWIPE_RIGHT, SCR_C, 200);   // d20 -> d6
+    for (int i = 0; i < 4; i++) ev(EV_SWIPE_LEFT, SCR_C, 200);    // d20 -> d6
     for (int i = 0; i < 7; i++) ev(EV_DIAL_CW, 400, 200);         // 8d6 (fireball)
     ev(EV_TAP, SCR_C, SCR_C);
     run(900);
@@ -273,11 +273,33 @@ int main(int argc, char **argv)
     ev(EV_TAP, SCR_C, SCR_C);
     run(900);
     shot("40_dice_daggerheart_adv");
-    ev(EV_SWIPE_LEFT, SCR_C, 200);                                // back to a normal die
-    for (int i = 0; i < 6; i++) ev(EV_SWIPE_LEFT, SCR_C, 200);
+    ev(EV_SWIPE_RIGHT, SCR_C, 200);                               // back to a normal die
+    for (int i = 0; i < 6; i++) ev(EV_SWIPE_RIGHT, SCR_C, 200);
     ev(EV_TAP, SCR_C, SCR_C);
     run(900);
     shot("37_dice_d100");
+    for (int i = 0; i < 19; i++) ev(EV_DIAL_CW, 400, 200);        // many dice: every value readable
+    ev(EV_TAP, SCR_C, SCR_C);
+    run(900);
+    shot("37b_dice_many");
+    for (int i = 0; i < 6; i++) ev(EV_SWIPE_LEFT, SCR_C, 200);    // another die, fewer dice
+    ev(EV_SWIPE_RIGHT, SCR_C, 200);
+    for (int i = 0; i < 8; i++) ev(EV_DIAL_CCW, 400, 200);
+    ev(EV_TAP, SCR_C, SCR_C);
+    run(900);
+    shot("37c_dice_many_d100");
+    for (int i = 0; i < 40; i++) { ev(EV_TAP, SCR_C, SCR_C); run(900); }   // rolls to count
+    ev(EV_LONG_PRESS, SCR_C, SCR_C);
+    for (int i = 0; i < 7; i++) ev(EV_DIAL_CW, 400, 200);         // roll statistics
+    ev(EV_TAP, SCR_C, SCR_C);
+    shot("37d_dice_rollstats");
+    ev(EV_DIAL_CW, 400, 200);
+    shot("37e_dice_rollstats_d6");
+    ev(EV_TAP, SCR_C, SCR_C);
+    shot("37f_dice_faces_d6");
+    ev(EV_BOOT_CLICK, 0, 0);
+    ev(EV_BOOT_CLICK, 0, 0);
+    ev(EV_BOOT_CLICK, 0, 0);
     ev(EV_BOOT_CLICK, 0, 0);
 
     open_app(A_CALENDAR);
@@ -374,7 +396,11 @@ int main(int argc, char **argv)
     ev(EV_DIAL_CW, 400, 200); ev(EV_DIAL_CW, 400, 200);    // delete saved
     ev(EV_TAP, SCR_C, SCR_C);
     run(300);
-    shot("59_trail_delete");
+    shot("59_trail_manage");
+    ev(EV_TAP, SCR_C, SCR_C);          // a place: rename, delete
+    run(300);
+    shot("59b_trail_place");
+    ev(EV_BOOT_CLICK, 0, 0);
     ev(EV_BOOT_CLICK, 0, 0);
     ev(EV_BOOT_CLICK, 0, 0);
     sim_gps = 0;

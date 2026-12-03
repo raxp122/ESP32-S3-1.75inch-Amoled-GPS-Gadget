@@ -541,7 +541,56 @@ static void sv_leave(void)
 
 const screen_t scr_trail_save = {"trail-save", sv_enter, sv_leave, NULL, sv_tick, 0};
 
-/* ---------------- delete saved places / the trail ---------------- */
+/* ---------------- one saved place: rename, delete ---------------- */
+
+static int pl_i;
+static kb_arg_t pl_kb;
+
+static void pl_named(const char *text, void *user)
+{
+    if (text && text[0]) { place_rename(pl_i, text); ui_toast(T(S_TR_PLACE_SAVED)); }
+}
+
+static void pl_rename(void)
+{
+    const place_t *p = place_get(pl_i);
+    if (!p) return;
+    pl_kb = (kb_arg_t){.title = T(S_TR_PLACE_NAME), .initial = p->name, .maxlen = PLACE_NAME - 1, .done = pl_named};
+    keyboard_open(&pl_kb);
+}
+
+static void pl_delete(void)
+{
+    place_delete(pl_i);
+    ui_toast(T(S_DELETED));
+    ui_pop();
+}
+
+static void pl_value(char *b, int n)
+{
+    const place_t *p = place_get(pl_i);
+    snprintf(b, n, "%s", p ? p->name : "");
+}
+
+static const menu_item_t pl_items[] = {
+    {IC_KEYBOARD, S_TR_RENAME, NULL, pl_value, pl_rename},
+    {IC_TRASH, S_ACT_DELETE, NULL, NULL, pl_delete, .confirm = true},
+};
+static menu_t pl_menu = {S_TR_MANAGE, pl_items, 2, 0};
+
+static void pl_enter(lv_obj_t *r, void *a)
+{
+    if (pl_i != (int)(intptr_t)a) pl_menu.sel = 0;
+    pl_i = (int)(intptr_t)a;
+    if (!place_get(pl_i)) { ui_pop(); return; }
+    scr_menu.enter(r, &pl_menu);
+}
+static void pl_leave(void) { scr_menu.leave(); }
+static bool pl_event(ev_t e, int x, int y) { return scr_menu.event(e, x, y); }
+static void pl_tick(void) { scr_menu.tick(); }
+const screen_t scr_trail_place = {"trail-place", pl_enter, pl_leave, pl_event, pl_tick, 0};
+
+/* ---------------- manage saved places / delete the trail ---------------- */
 
 static menu_item_t del_items[PLACES_MAX + 1];
 static menu_t del_menu = {S_TR_MANAGE, del_items, 0, 0};
@@ -562,10 +611,9 @@ static void del_value(char *b, int n)
 }
 
 static void del_build(void);
-static void del_select(void)
+static void del_select(void)   // the trail (a place opens its own page)
 {
-    if (del_menu.sel < places_count()) place_delete(del_menu.sel);
-    else trail_clear();
+    trail_clear();
     ui_toast(T(S_DELETED));
     del_build();
     if (!del_menu.count) ui_pop();
@@ -577,7 +625,7 @@ static void del_build(void)
     int n = 0, np = places_count();
     for (int i = 0; i < np; i++)
         del_items[n++] = (menu_item_t){.icon = IC_PIN, .str = -1, .text = place_get(i)->name, .value = del_value,
-                                       .select = del_select, .confirm = true};
+                                       .open = &scr_trail_place, .arg = (void *)(intptr_t)i};
     if (trail_count() && !trail_recording())
         del_items[n++] = (menu_item_t){.icon = IC_WALK, .str = S_TR_CLEAR, .value = del_value, .select = del_select,
                                        .confirm = true};
@@ -585,7 +633,12 @@ static void del_build(void)
     if (del_menu.sel >= n) del_menu.sel = n ? n - 1 : 0;
 }
 
-static void del_enter(lv_obj_t *r, void *a) { del_build(); scr_menu.enter(r, &del_menu); }
+static void del_enter(lv_obj_t *r, void *a)
+{
+    del_build();
+    if (!del_menu.count) { ui_pop(); return; }   // the last place was deleted from its page
+    scr_menu.enter(r, &del_menu);
+}
 static void del_leave(void) { scr_menu.leave(); }
 static bool del_event(ev_t e, int x, int y) { return scr_menu.event(e, x, y); }
 static void del_tick(void) { scr_menu.tick(); }

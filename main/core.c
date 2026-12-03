@@ -718,6 +718,102 @@ void dice_breakdown(const dice_result_t *r, char *b, size_t n)
         o += snprintf(b + o, n - o, r->kept[i] ? "%s%d" : "%s(%d)", i ? " " : "", r->val[i]);
 }
 
+const uint8_t dstat_sides[DSTAT_TYPES] = {4, 6, 8, 10, 12, 20, 100};
+
+int dstat_type(int sides)
+{
+    for (int i = 0; i < DSTAT_TYPES; i++)
+        if (dstat_sides[i] == sides) return i;
+    return -1;
+}
+
+static uint32_t *dstat_faces(dice_stats_t *s, int sides)
+{
+    int t = dstat_type(sides), o = 0;
+    if (t < 0) return NULL;
+    for (int i = 0; i < t; i++) o += dstat_sides[i];
+    return &s->face[o];
+}
+
+static const uint32_t *dstat_cfaces(const dice_stats_t *s, int sides) { return dstat_faces((dice_stats_t *)s, sides); }
+
+void dstat_add(dice_stats_t *s, int sides, int value)
+{
+    uint32_t *f = dstat_faces(s, sides);
+    if (f && value >= 1 && value <= sides && f[value - 1] < UINT32_MAX) f[value - 1]++;
+}
+
+void dstat_add_roll(dice_stats_t *s, const dice_spec_t *spec, const dice_result_t *r)
+{
+    if (r->dh != DH_NONE) {
+        dstat_add(s, 12, r->hope);
+        dstat_add(s, 12, r->fear);
+        if (r->d6) dstat_add(s, 6, r->d6);
+        return;
+    }
+    for (int i = 0; i < r->n; i++) dstat_add(s, spec->sides, r->val[i]);
+}
+
+// count, sum, the expected sum and its variance of one die type (or all: sides 0)
+static void dstat_sums(const dice_stats_t *s, int sides, double *n, double *sum, double *mu, double *var)
+{
+    *n = *sum = *mu = *var = 0;
+    for (int t = 0; t < DSTAT_TYPES; t++) {
+        int k = dstat_sides[t];
+        if (sides && k != sides) continue;
+        const uint32_t *f = dstat_cfaces(s, k);
+        double c = 0;
+        for (int v = 0; v < k; v++) { c += f[v]; *sum += (double)f[v] * (v + 1); }
+        *n += c;
+        *mu += c * (k + 1) / 2.0;
+        *var += c * ((double)k * k - 1) / 12.0;
+    }
+}
+
+uint32_t dstat_count(const dice_stats_t *s, int sides)
+{
+    double n, sum, mu, var;
+    dstat_sums(s, sides, &n, &sum, &mu, &var);
+    return (uint32_t)n;
+}
+
+double dstat_mean(const dice_stats_t *s, int sides)
+{
+    double n, sum, mu, var;
+    dstat_sums(s, sides, &n, &sum, &mu, &var);
+    return n > 0 ? sum / n : 0;
+}
+
+double dstat_z(const dice_stats_t *s, int sides)
+{
+    double n, sum, mu, var;
+    dstat_sums(s, sides, &n, &sum, &mu, &var);
+    return var > 0 ? (sum - mu) / sqrt(var) : 0;
+}
+
+int dstat_luck(const dice_stats_t *s)
+{
+    double p = 0.5 * erfc(-dstat_z(s, 0) / sqrt(2.0));   // the normal distribution up to z
+    int l = (int)lround(p * 100);
+    return l < 0 ? 0 : l > 100 ? 100 : l;
+}
+
+double dstat_fair_p(const dice_stats_t *s, int sides)
+{
+    const uint32_t *f = dstat_cfaces(s, sides);
+    if (!f) return -1;
+    double n = 0;
+    for (int v = 0; v < sides; v++) n += f[v];
+    double e = n / sides;
+    if (e < 5) return -1;
+    double chi = 0;
+    for (int v = 0; v < sides; v++) chi += (f[v] - e) * (f[v] - e) / e;
+    // Wilson-Hilferty: (chi / k)^(1/3) is close to normal
+    double k = sides - 1, m = 1 - 2 / (9 * k), sd = sqrt(2 / (9 * k));
+    double z = (cbrt(chi / k) - m) / sd;
+    return 0.5 * erfc(z / sqrt(2.0));
+}
+
 int dice_ability_mod(int score)
 {
     int d = score - 10;

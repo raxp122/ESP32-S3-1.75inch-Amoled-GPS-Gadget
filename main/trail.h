@@ -32,3 +32,4 @@ int  places_count(void);
 const place_t *place_get(int i);
 bool place_add(const char *name, double lat, double lon);
 void place_delete(int i);
+void place_rename(int i, const char *name);   // an empty name keeps the old one

@@ -242,3 +242,23 @@ void dice_format(const dice_spec_t *s, char *buf, size_t n);
 void dice_breakdown(const dice_result_t *r, char *buf, size_t n);
 int  dice_ability_mod(int score);   // D&D: (score - 10) / 2, rounded down
 bool dice_is_dh(const dice_spec_t *s);
+
+/* Every die ever rolled, counted per face, to check that the dice are fair: the mean of each
+ * die against the expected (sides + 1) / 2, a chi-square test of the faces, a luck score. */
+#define DSTAT_TYPES 7                         // d4 d6 d8 d10 d12 d20 d100
+#define DSTAT_FACES (4 + 6 + 8 + 10 + 12 + 20 + 100)
+typedef struct { uint32_t face[DSTAT_FACES]; } dice_stats_t;
+extern const uint8_t dstat_sides[DSTAT_TYPES];
+int      dstat_type(int sides);               // index in dstat_sides, -1 for another die
+void     dstat_add(dice_stats_t *s, int sides, int value);
+// a whole roll: every die thrown counts (also the ones advantage drops), Daggerheart's d12 and d6
+void     dstat_add_roll(dice_stats_t *s, const dice_spec_t *spec, const dice_result_t *r);
+uint32_t dstat_count(const dice_stats_t *s, int sides);   // sides 0: all dice
+double   dstat_mean(const dice_stats_t *s, int sides);    // 0 when none
+// how far above (+) or below (-) the expected total, in standard deviations; sides 0: all dice
+double   dstat_z(const dice_stats_t *s, int sides);
+// 0..100: 50 is exactly average, 84 one standard deviation above, 16 one below
+int      dstat_luck(const dice_stats_t *s);
+// chi-square test of the faces: the probability that a fair die gives faces this uneven;
+// -1 when there are too few rolls to tell (fewer than 5 per face)
+double   dstat_fair_p(const dice_stats_t *s, int sides);

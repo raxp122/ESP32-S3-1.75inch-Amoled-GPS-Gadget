@@ -98,6 +98,26 @@ void settings_save(void)
     nvs_close(h);
 }
 
+bool settings_blob_load(const char *key, void *buf, size_t len)
+{
+    nvs_handle_t h;
+    if (nvs_open("amulet", NVS_READONLY, &h) != ESP_OK) return false;
+    size_t n = len;
+    bool ok = nvs_get_blob(h, key, buf, &n) == ESP_OK && n == len;
+    nvs_close(h);
+    return ok;
+}
+
+void settings_blob_save(const char *key, const void *buf, size_t len)
+{
+    nvs_handle_t h;
+    if (nvs_open("amulet", NVS_READWRITE, &h) != ESP_OK) return;
+    if (len) nvs_set_blob(h, key, buf, len);
+    else nvs_erase_key(h, key);
+    nvs_commit(h);
+    nvs_close(h);
+}
+
 void settings_reset(void)
 {
     // the Wi-Fi network stays: resetting the look must not cut the updates off

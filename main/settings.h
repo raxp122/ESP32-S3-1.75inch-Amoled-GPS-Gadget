@@ -72,6 +72,9 @@ extern settings_t g_set;
 #define SETTINGS_LEN (offsetof(settings_t, tarot_no_reversed) + sizeof(uint8_t))
 
 void settings_load(void);
+// other data kept in the NVS next to the settings (a blob of exactly len bytes; len 0 erases)
+bool settings_blob_load(const char *key, void *buf, size_t len);
+void settings_blob_save(const char *key, const void *buf, size_t len);
 void settings_save(void);
 void settings_mark(void);    // changed: saved at the next settings_flush() (menus leaving)
 void settings_flush(void);
