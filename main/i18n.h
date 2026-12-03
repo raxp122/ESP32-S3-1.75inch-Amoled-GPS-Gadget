@@ -245,6 +245,10 @@ typedef enum {
     S_TR_TAP_STOP,
     S_TR_NO_SD,
     S_TR_REC_SUB,
+    S_CARD_N,
+    S_CARD_E,
+    S_CARD_S,
+    S_CARD_W,
     S_TR_BACK_SHORT,
     S_COUNT
 } str_t;

@@ -32,6 +32,10 @@ static int users;                           // gps_start() calls not yet stopped
 static void (*listener)(const gps_info_t *);   // told every new reading (the trail recorder)
 static esp_timer_handle_t standby_timer;    // the end of the standby: back into reset
 #define STANDBY_MIN 30                      // the GNSS sleeps this long, remembering the sky
+static int64_t stop_us;                     // when the receiver was last told to stop
+static volatile uint32_t n_wakes, n_resets; // start commands sent, module resets (diagnostics)
+#define QUIET_US  6000000                   // no new RMC this long: the receiver is not running
+#define WAKE_GAP_US 1500000                 // a stop needs this long before a start is taken
 
 static void cmd(const char *body)
 {
@@ -116,24 +120,50 @@ static void set_clock(const gps_info_t *g)
     ESP_LOGI(TAG, "clock set from the GPS");
 }
 
+// the receiver on (it may be sleeping from the last time), then the time for a quicker start
+static void wake(void)
+{
+    // told to stop moments ago (the app left and opened again): the module is still shutting
+    // down and a start sent now is lost, leaving it silent
+    int64_t since = esp_timer_get_time() - stop_us;
+    if (stop_us && since < WAKE_GAP_US) vTaskDelay(pdMS_TO_TICKS((WAKE_GAP_US - since) / 1000 + 1));
+    cmd("PAIR002");
+    n_wakes++;
+    vTaskDelay(pdMS_TO_TICKS(150));
+    inject_time();
+}
+
+static bool probe(void)
+{
+    for (int i = 0; i < 10 && want; i++) {   // the module needs a moment after reset
+        vTaskDelay(pdMS_TO_TICKS(100));
+        if (board_gps_probe()) return true;
+    }
+    return false;
+}
+
+uint32_t gps_wakes(uint32_t *resets)
+{
+    if (resets) *resets = n_resets;
+    return n_wakes;
+}
+
 static void task(void *arg)
 {
     board_gps_enable(true);
     board_imu_gyro(true);
-    bool found = false;
-    for (int i = 0; i < 10 && !found && want; i++) {   // the module needs a moment after reset
-        vTaskDelay(pdMS_TO_TICKS(100));
-        found = board_gps_probe();
-    }
+    bool found = probe();
     if (!found) {
         ESP_LOGW(TAG, "LC76G not answering (not a -G board?)");
         state = GPS_ABSENT;
     } else {
         state = GPS_RUNNING;
-        cmd("PAIR002");   // the receiver on (it may be sleeping from the last time)
-        inject_time();
+        wake();
     }
     int64_t last_imu = esp_timer_get_time(), last_nmea = 0, still_since = 0;
+    int64_t alive_us = esp_timer_get_time();   // the last time a new RMC came
+    int quiet_tries = 0;
+    char seen_rmc[sizeof(last_rmc)] = "";
     uint32_t seen = 0;
     while (want) {
         int64_t now = esp_timer_get_time();
@@ -186,6 +216,27 @@ static void task(void *arg)
                 set_clock(&gi);
                 if (listener) listener(&gi);
             }
+            // a running receiver sends an RMC every second, with or without a fix (its clock
+            // moves on): silence means the start was lost; ask again, then reset the module
+            if (strcmp(last_rmc, seen_rmc)) {
+                strlcpy(seen_rmc, last_rmc, sizeof(seen_rmc));
+                alive_us = esp_timer_get_time();
+                quiet_tries = 0;
+            } else if (esp_timer_get_time() - alive_us > QUIET_US && want) {
+                if (++quiet_tries > 2) {
+                    ESP_LOGW(TAG, "no NMEA: resetting the module");
+                    n_resets++;
+                    quiet_tries = 0;
+                    board_gps_enable(false);
+                    vTaskDelay(pdMS_TO_TICKS(300));
+                    board_gps_enable(true);
+                    probe();
+                } else {
+                    ESP_LOGW(TAG, "no NMEA: start again");
+                }
+                wake();
+                alive_us = esp_timer_get_time();
+            }
             last_imu = esp_timer_get_time();   // the read time is not a turn
             continue;
         }
@@ -195,6 +246,7 @@ static void task(void *arg)
     if (found) {
         // the receiver off but the module powered: it keeps the satellites for a quick start
         cmd("PAIR003");
+        stop_us = esp_timer_get_time();
         if (!standby_timer) {
             esp_timer_create_args_t a = {.callback = standby_end, .name = "gps-standby"};
             esp_timer_create(&a, &standby_timer);
@@ -217,7 +269,7 @@ void gps_start(void)
     if (!mtx) mtx = xSemaphoreCreateMutex();
     if (users++ > 0) return;   // already on for someone else
     while (state != GPS_OFF) vTaskDelay(pdMS_TO_TICKS(20));   // a previous stop still finishing
-    n_reads = n_empty = n_err = last_err = 0;
+    n_reads = n_empty = n_err = last_err = n_wakes = n_resets = 0;
     last_rmc[0] = last_gsv[0] = last_ack[0] = 0;
     if (standby_timer) esp_timer_stop(standby_timer);
     xSemaphoreTake(mtx, portMAX_DELAY);

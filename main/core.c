@@ -372,7 +372,9 @@ static void nmea_line(nmea_t *p, char *s)
         // one second of GSV is complete: satellites in view and the strongest signal
         g->sats_view = (uint8_t)(p->acc_view > 255 ? 255 : p->acc_view);
         g->snr_max = p->acc_snr;
+        g->sats_heard = (uint8_t)(p->acc_heard > g->sats_view ? g->sats_view : p->acc_heard);
         p->acc_view = 0;
+        p->acc_heard = 0;
         p->acc_snr = 0;
         nmea_time(f[1], g);
         bool valid = f[2][0] == 'A';
@@ -409,6 +411,7 @@ static void nmea_line(nmea_t *p, char *s)
         for (int k = 4; k + 3 < n; k += 4) {   // satellites: id, elevation, azimuth, signal
             int snr = f[k + 3][0] ? atoi(f[k + 3]) : 0;
             if (snr > p->acc_snr && snr < 100) p->acc_snr = (uint8_t)snr;
+            if (snr > 0) p->acc_heard++;
         }
     }
 }

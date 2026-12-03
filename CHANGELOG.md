@@ -5,6 +5,18 @@ number of the published release (`0.1.<build>`).
 
 ## Next
 
+- **Trail**: a saved place is shown as a compass. The rose (N/E/S/W and ticks) turns with the
+  walker and a needle points to the place, with its name and distance in the middle. Until the
+  direction is calibrated the rose is north up and the needle grey.
+- GPS start made robust:
+  - after leaving and reopening a page the receiver could stay silent (0 satellites), because the
+    start command arrived while the module was still stopping. It now waits 1.5 s after a stop;
+  - if no RMC sentence comes for 6 s the start command is sent again, and after two tries the
+    module is reset;
+  - the diagnostics QR counts the starts and the resets.
+- While searching, the satellites heard (with a signal) are shown next to those in view: "in view"
+  alone also counts satellites that are only predicted. GPS details show used / heard / in view.
+
 - **Trail** replaces the Map app (the vector maps were too heavy to download and to draw):
   - record a walk: a point every 30 s while moving, also with the app closed and the screen
     off (a walking figure next to the clock), saved on the microSD as it grows; continue it

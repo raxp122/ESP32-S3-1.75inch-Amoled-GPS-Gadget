@@ -17,6 +17,8 @@ void        gps_stop(void);
 // called from the GPS task after every reading (about once a second)
 void        gps_set_listener(void (*cb)(const gps_info_t *info));
 gps_state_t gps_state(void);
+// start commands sent to the receiver since gps_start(), and module resets (diagnostics)
+uint32_t    gps_wakes(uint32_t *resets);
 // how far the direction can be trusted
 typedef enum { HEADING_UNKNOWN, HEADING_STALE, HEADING_GOOD } heading_quality_t;
 #define HEADING_STALE_S 60   // no GPS course for this long while turning: walk again to recalibrate
