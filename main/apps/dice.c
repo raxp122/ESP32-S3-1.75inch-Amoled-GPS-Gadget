@@ -167,29 +167,47 @@ static void stats_load(void)
     if (!settings_blob_load("dstats", &stats, sizeof(stats))) memset(&stats, 0, sizeof(stats));
 }
 
+// the rolls not yet on the card: written together with the statistics, not one file write
+// per roll
+static char log_buf[2048];
+static size_t log_len;
+
+static void log_flush(void)
+{
+    if (!log_len) return;
+    if (sd_ok()) {
+        mkdir(SD_MOUNT "/amulet", 0775);
+        mkdir(LOG_DIR, 0775);
+        FILE *f = fopen(LOG_DIR "/rolls.csv", "a");
+        if (f) {
+            fwrite(log_buf, 1, log_len, f);
+            fclose(f);
+        }
+    }
+    log_len = 0;
+}
+
 static void stats_save(void)
 {
+    log_flush();
     if (!stats_unsaved) return;
     stats_unsaved = 0;
     settings_blob_save("dstats", &stats, sizeof(stats));
 }
 
-// the roll counted, and written to the card (one line per roll) when there is one
+// the roll counted, and kept for the card (one line per roll)
 static void stats_log(const dice_spec_t *sp, const dice_result_t *r)
 {
     stats_load();
     dstat_add_roll(&stats, sp, r);
-    if (++stats_unsaved >= 20) stats_save();
-    if (!sd_ok()) return;
-    mkdir(SD_MOUNT "/amulet", 0775);
-    mkdir(LOG_DIR, 0775);
-    FILE *f = fopen(LOG_DIR "/rolls.csv", "a");
-    if (!f) return;
     char e[24], v[DICE_MAX * 2 * 6];
     dice_format(sp, e, sizeof(e));
     dice_breakdown(r, v, sizeof(v));
-    fprintf(f, "%lld,%s%s,%s,%d\n", (long long)time(NULL), e, mode_tags[sp->mode % DICE_MODES], v, r->total);
-    fclose(f);
+    if (log_len + sizeof(v) + 64 > sizeof(log_buf)) log_flush();
+    int k = snprintf(log_buf + log_len, sizeof(log_buf) - log_len, "%lld,%s%s,%s,%d\n", (long long)time(NULL), e,
+                     mode_tags[sp->mode % DICE_MODES], v, r->total);
+    if (k > 0 && log_len + k < sizeof(log_buf)) log_len += k;
+    if (++stats_unsaved >= 20) stats_save();
 }
 
 // a new spec: forget the last result on screen
@@ -327,6 +345,10 @@ static void shake_cb(lv_timer_t *t)
     static uint32_t first, cooldown;
     static int hits;
     vec3_t a;
+    // the screen off: no rolls nobody sees (a pendant swinging on the neck would roll on and
+    // on), and a slow timer so the chip can sleep
+    lv_timer_set_period(t, ui_is_off() ? 1000 : 40);
+    if (ui_is_off()) { hits = 0; return; }
     if (!g_set.dice_shake || !board_imu_accel(&a)) return;
     uint32_t now = lv_tick_get();
     if ((int32_t)(now - cooldown) < 0) return;
@@ -721,6 +743,7 @@ const screen_t scr_dice_rolls = {"dice-rolls", rs_enter, rs_leave, rs_event, rs_
 static void faces_enter(lv_obj_t *root, void *arg)
 {
     int k = (int)(intptr_t)arg;
+    if (dstat_type(k) < 0) return;
     uint32_t c = dstat_count(&stats, k), f[100] = {0}, top = 1;
     int o = 0, t = dstat_type(k);
     for (int i = 0; i < t; i++) o += dstat_sides[i];

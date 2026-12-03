@@ -59,8 +59,13 @@ static void v_restart(char *b, int n)
     case ESP_RST_BROWNOUT: snprintf(why, sizeof(why), "%s", T(S_RST_BROWNOUT)); break;
     default: snprintf(why, sizeof(why), T(S_RST_OTHER), (int)r); break;
     }
+    // switched off by the pendant itself: why
+    int off = ui_last_off();
+    if (r == ESP_RST_POWERON && off)
+        snprintf(why, sizeof(why), "%s", T(off == OFF_BATTERY ? S_RST_OFF_BATTERY : off == OFF_MENU ? S_RST_OFF_MENU : S_RST_OFF_BUTTON));
     int p, h;
     if (r != ESP_RST_POWERON && packs_crumb(&p, &h)) snprintf(b, n, T(S_RST_DURING_DL), why, p, h);
+    else if (r != ESP_RST_POWERON && r != ESP_RST_SW && ui_last_screen()[0]) snprintf(b, n, "%s \xC2\xB7 %s", why, ui_last_screen());
     else snprintf(b, n, "%s", why);
 }
 

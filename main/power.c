@@ -179,7 +179,7 @@ void power_tick(void)
         } else if (esp_timer_get_time() >= off_at_us) {
             off_at_us = 0;
             ESP_LOGW(TAG, "battery under the threshold: power off");
-            ui_power_off();
+            ui_power_off(OFF_BATTERY);
             return;
         }
     }

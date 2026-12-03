@@ -5,6 +5,15 @@ number of the published release (`0.1.<build>`).
 
 ## Next
 
+- Stability and battery (Dice, Tarot): with the screen off, shaking no longer rolls or draws,
+  and the shake timer slows from 40 ms to 1 s. Before, the IMU was read 25 times a second
+  (no light sleep), and a pendant swinging on the neck rolled on and on, writing to the card
+  and the NVS.
+- Dice: the rolls for the card are written in batches (with the statistics, every 20 rolls and
+  on leaving) instead of one file write per roll; the faces page ignores an unknown die.
+- Diagnostics: Info › Last restart says why the pendant was switched off (battery low, button,
+  menu), and after a crash, hang or voltage drop which screen was open.
+
 - **Dice**:
   - swipe right now goes to the next die type (rightwards along the row), left to the previous;
   - with 7 or more values (many dice, or advantage) the die outline makes room: the total at the
