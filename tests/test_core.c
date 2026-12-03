@@ -554,6 +554,57 @@ static void test_trail(void)
     fmt_bytes(1400000000ULL, b, sizeof(b)); CHECK(!strcmp(b, "1.4 GB"));
 }
 
+/* ---- dice statistics ---- */
+static uint32_t xs_rng(void *c) { uint32_t *x = c; *x ^= *x << 13; *x ^= *x >> 17; *x ^= *x << 5; return *x; }
+
+static void test_dstat(void)
+{
+    static dice_stats_t st;
+    memset(&st, 0, sizeof(st));
+    CHECK(dstat_type(20) == 5 && dstat_type(100) == 6 && dstat_type(7) == -1);
+    CHECK(dstat_count(&st, 0) == 0 && dstat_mean(&st, 20) == 0 && dstat_luck(&st) == 50);
+    CHECK(dstat_fair_p(&st, 20) < 0 && dstat_fair_p(&st, 7) < 0);
+    // one of each face: exactly the expected mean, average luck
+    for (int v = 1; v <= 6; v++) dstat_add(&st, 6, v);
+    dstat_add(&st, 6, 0);    // out of range: ignored
+    dstat_add(&st, 6, 7);
+    dstat_add(&st, 7, 3);    // not a counted die
+    CHECK(dstat_count(&st, 6) == 6 && dstat_count(&st, 0) == 6);
+    CHECK(NEAR(dstat_mean(&st, 6), 3.5, 1e-9) && NEAR(dstat_z(&st, 6), 0, 1e-9));
+    // high rolls: luck up; low rolls: luck down
+    for (int i = 0; i < 20; i++) dstat_add(&st, 20, 20);
+    CHECK(dstat_z(&st, 20) > 3 && dstat_luck(&st) > 95);
+    for (int i = 0; i < 60; i++) dstat_add(&st, 20, 1);
+    CHECK(dstat_z(&st, 0) < -3 && dstat_luck(&st) < 5);
+    CHECK(dstat_mean(&st, 20) == (20.0 * 20 + 60) / 80);
+    // a whole roll: dropped dice count too; Daggerheart: two d12 and the d6
+    memset(&st, 0, sizeof(st));
+    dice_spec_t sp = {2, 20, 0, DICE_ADV, 0};
+    uint32_t x = 7;
+    dice_result_t r;
+    dice_roll(&sp, xs_rng, &x, &r);
+    dstat_add_roll(&st, &sp, &r);
+    CHECK(dstat_count(&st, 20) == 4);
+    sp = (dice_spec_t){1, 20, 0, DICE_DH_ADV, 0};
+    dice_roll(&sp, xs_rng, &x, &r);
+    dstat_add_roll(&st, &sp, &r);
+    CHECK(dstat_count(&st, 12) == 2 && dstat_count(&st, 6) == 1 && dstat_count(&st, 0) == 7);
+    // a fair generator passes, a die stuck low fails
+    memset(&st, 0, sizeof(st));
+    for (int i = 0; i < 60000; i++) dstat_add(&st, 20, dice_one(20, xs_rng, &x));
+    double p = dstat_fair_p(&st, 20);
+    CHECK(p > 0.001 && p <= 1);
+    CHECK(fabs(dstat_z(&st, 20)) < 4 && dstat_luck(&st) > 1 && dstat_luck(&st) < 99);
+    for (int i = 0; i < 3000; i++) dstat_add(&st, 20, 1 + i % 10);
+    CHECK(dstat_fair_p(&st, 20) < 0.001);
+    // too few rolls to tell: fewer than 5 per face
+    memset(&st, 0, sizeof(st));
+    for (int i = 0; i < 99; i++) dstat_add(&st, 20, 1 + i % 20);
+    CHECK(dstat_fair_p(&st, 20) < 0);
+    dstat_add(&st, 20, 20);
+    CHECK(dstat_fair_p(&st, 20) > 0.99);
+}
+
 int main(void)
 {
     test_trail();
@@ -564,6 +615,7 @@ int main(void)
     test_battery();
     test_daggerheart();
     test_dice();
+    test_dstat();
     test_kind();
     test_amj();
     test_name();

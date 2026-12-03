@@ -1,7 +1,8 @@
 // dice.c - dice for D&D (and any other tabletop RPG).
 //
 // Main screen: the die in the middle, the result in big digits, the die types on the lower
-// edge. Tap (or shake the pendant) rolls. Swipe left / right: the die type. Bezel: how many
+// edge. Tap (or shake the pendant) rolls. Swipe right / left: the next / previous die type.
+// Many dice: the die makes room for every value, in rows. Bezel: how many
 // dice (in Daggerheart: the modifier). Swipe up / down: the roll mode (normal, advantage,
 // disadvantage, Daggerheart, Daggerheart with advantage / disadvantage). Long press: options
 // (modifier, saved rolls, ability scores, history...). BOOT leaves the app.
@@ -11,8 +12,11 @@
 #include "ui.h"
 #include "board.h"
 #include "core.h"
+#include "sd.h"
 #include "settings.h"
 #include <math.h>
+#include <time.h>
+#include <sys/stat.h>
 #include <stdio.h>
 #include <string.h>
 #include "esp_random.h"
@@ -22,6 +26,8 @@
 #define C_FEAR lv_color_hex(0xB07CFF)
 #define HIST_MAX 30
 #define DIE_R 100
+#define MANY 7                     // from this many values the die makes room for them
+#define LOG_DIR SD_MOUNT "/amulet/dice"
 
 static const uint8_t types[] = {4, 6, 8, 10, 12, 20, 100};
 #define N_TYPES (int)(sizeof(types) / sizeof(types[0]))
@@ -38,6 +44,10 @@ static int anim_step;
 static dice_result_t last;
 static dice_spec_t last_spec;   // the roll of `last` (options may change the current one)
 static bool have_last;
+static bool many_shown;         // the layout for many dice
+static dice_stats_t stats;      // every die ever rolled (NVS "dstats")
+static bool stats_loaded;
+static int stats_unsaved;       // rolls since the last save
 
 static uint32_t rng(void *ctx) { (void)ctx; return esp_random(); }
 
@@ -119,10 +129,74 @@ static void header(void)
     }
 }
 
+// many values: no die outline and no die types, the total at the top and the values in rows
+// across the widest part of the screen
+static void layout(bool many)
+{
+    if (many == many_shown) return;
+    many_shown = many;
+    lv_obj_update_flag(die, LV_OBJ_FLAG_HIDDEN, many);
+    for (int i = 0; i < N_TYPES; i++) lv_obj_update_flag(type_l[i], LV_OBJ_FLAG_HIDDEN, many);
+    if (many) {
+        lv_obj_set_style_text_font(num_l, &font_l, 0);
+        lv_obj_align(num_l, LV_ALIGN_TOP_MID, 0, 106);
+        lv_obj_set_style_text_font(break_l, &font_m, 0);
+        lv_obj_set_size(break_l, 370, LV_SIZE_CONTENT);
+        lv_label_set_long_mode(break_l, LV_LABEL_LONG_WRAP);
+        lv_obj_set_style_text_align(break_l, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_set_style_text_line_space(break_l, 6, 0);
+        lv_obj_align(break_l, LV_ALIGN_TOP_MID, 0, 176);
+    } else {
+        lv_obj_set_style_text_font(num_l, &font_xl, 0);
+        lv_obj_align(num_l, LV_ALIGN_CENTER, 0, -4);
+        lv_obj_set_style_text_font(break_l, &font_s, 0);
+        lv_obj_set_style_text_line_space(break_l, 0, 0);
+        ui_one_line(break_l, 250);
+        lv_obj_align(break_l, LV_ALIGN_CENTER, 0, 112);
+    }
+}
+
+static int values_of(const dice_spec_t *sp) { return dice_is_dh(sp) ? 2 : sp->count * (sp->mode == DICE_ADV || sp->mode == DICE_DIS ? 2 : 1); }
+
+/* ---------------- statistics: every die ever rolled ---------------- */
+
+static void stats_load(void)
+{
+    if (stats_loaded) return;
+    stats_loaded = true;
+    if (!settings_blob_load("dstats", &stats, sizeof(stats))) memset(&stats, 0, sizeof(stats));
+}
+
+static void stats_save(void)
+{
+    if (!stats_unsaved) return;
+    stats_unsaved = 0;
+    settings_blob_save("dstats", &stats, sizeof(stats));
+}
+
+// the roll counted, and written to the card (one line per roll) when there is one
+static void stats_log(const dice_spec_t *sp, const dice_result_t *r)
+{
+    stats_load();
+    dstat_add_roll(&stats, sp, r);
+    if (++stats_unsaved >= 20) stats_save();
+    if (!sd_ok()) return;
+    mkdir(SD_MOUNT "/amulet", 0775);
+    mkdir(LOG_DIR, 0775);
+    FILE *f = fopen(LOG_DIR "/rolls.csv", "a");
+    if (!f) return;
+    char e[24], v[DICE_MAX * 2 * 6];
+    dice_format(sp, e, sizeof(e));
+    dice_breakdown(r, v, sizeof(v));
+    fprintf(f, "%lld,%s%s,%s,%d\n", (long long)time(NULL), e, mode_tags[sp->mode % DICE_MODES], v, r->total);
+    fclose(f);
+}
+
 // a new spec: forget the last result on screen
 static void changed(void)
 {
     have_last = false;
+    layout(false);
     char b[8];
     snprintf(b, sizeof(b), "%d", dh() ? 12 : g_set.dice.sides);
     lv_label_set_text(num_l, b);
@@ -137,9 +211,23 @@ static void changed(void)
     settings_mark();
 }
 
+// wider gaps between the values, so the rows read as single numbers
+static void widen(char *b, size_t size)
+{
+    char t[DICE_MAX * 2 * 10];
+    size_t j = 0;
+    for (const char *c = b; *c && j + 4 < sizeof(t); c++) {
+        if (*c == ' ') { t[j++] = ' '; t[j++] = ' '; }
+        t[j++] = *c;
+    }
+    t[j] = 0;
+    snprintf(b, size, "%s", t);
+}
+
 static void show_result(void)
 {
-    char b[96];
+    char b[DICE_MAX * 2 * 10];
+    layout(last.dh == DH_NONE && last.n >= MANY);
     snprintf(b, sizeof(b), "%d", last.total);
     lv_label_set_text(num_l, b);
     lv_obj_set_style_text_opa(num_l, LV_OPA_COVER, 0);
@@ -168,6 +256,7 @@ static void show_result(void)
     // one die: nothing to break down, unless advantage shows the discarded one
     if (last.n > 1) dice_breakdown(&last, b, sizeof(b));
     else b[0] = 0;
+    if (last.n >= MANY) widen(b, sizeof(b));
     if (g_set.dice.mod && last.n >= 1) {
         size_t o = strlen(b);
         snprintf(b + o, sizeof(b) - o, "%s%+d", o ? "  " : "", g_set.dice.mod);
@@ -216,6 +305,9 @@ static void roll(void)
     if (anim_t) return;
     dice_roll(&g_set.dice, rng, NULL, &last);
     have_last = true;
+    stats_log(&g_set.dice, &last);
+    layout(!dh() && values_of(&g_set.dice) >= MANY);
+    if (many_shown) ui_set_text(break_l, "");
     memmove(&hist[1], &hist[0], sizeof(hist_t) * (HIST_MAX - 1));
     hist[0] = (hist_t){g_set.dice, last};
     last_spec = g_set.dice;
@@ -289,6 +381,7 @@ static const menu_item_t opt_items[] = {
     {IC_SAVE, S_DICE_SAVE, NULL, v_cur, s_save},
     {IC_DICE, S_DICE_STATS, NULL, NULL, NULL, NULL, &scr_dice_stats},
     {IC_HISTORY, S_DICE_HISTORY, NULL, NULL, NULL, NULL, &scr_dice_hist},
+    {IC_STAR, S_DICE_ROLLSTATS, NULL, NULL, NULL, NULL, &scr_dice_rolls},
     {IC_WALK, S_DICE_SHAKE, NULL, v_shake, s_shake},
     {IC_REFRESH, S_DICE_RESET, NULL, NULL, s_reset},
 };
@@ -298,6 +391,8 @@ static menu_t opt_menu = {S_APP_DICE, opt_items, sizeof(opt_items) / sizeof(opt_
 
 static void enter(lv_obj_t *root, void *arg)
 {
+    many_shown = false;
+    stats_load();
     g_set.dice = dice_clamp(g_set.dice);
     fix_type();   // a die we do not draw (saved by hand, damaged settings): back to d20
     expr_l = ui_label(root, &font_m, ui_accent(), "");
@@ -350,6 +445,7 @@ static void leave(void)
     if (anim_t) { lv_timer_delete(anim_t); anim_t = NULL; }
     if (shake_t) { lv_timer_delete(shake_t); shake_t = NULL; }
     settings_flush();
+    stats_save();
 }
 
 static void set_type(int i)
@@ -393,9 +489,9 @@ static bool event(ev_t e, int x, int y)
         }
         roll();
         return true;
-    // swipes left / right: the die type (the app is left with BOOT, not with a swipe)
-    case EV_SWIPE_LEFT: set_type(dh() ? type_index() : type_index() + 1); return true;
-    case EV_SWIPE_RIGHT: set_type(dh() ? type_index() : type_index() - 1); return true;
+    // swipe right: the next die type (the row runs left to right); BOOT leaves the app
+    case EV_SWIPE_RIGHT: set_type(dh() ? type_index() : type_index() + 1); return true;
+    case EV_SWIPE_LEFT: set_type(dh() ? type_index() : type_index() - 1); return true;
     case EV_DIAL_CW: step_count(1); return true;
     case EV_DIAL_CCW: step_count(-1); return true;
     case EV_SWIPE_UP: set_mode(1); return true;
@@ -505,6 +601,7 @@ static void stats_roll(void)
     for (int i = 0; i < 6; i++) {
         dice_result_t r;
         dice_roll(&s, rng, NULL, &r);
+        stats_log(&s, &r);
         scores[i] = r.total;
     }
     scores_done = true;
@@ -557,3 +654,126 @@ static bool stats_event(ev_t e, int x, int y)
 }
 
 const screen_t scr_dice_stats = {"dice-stats", stats_enter, NULL, stats_event, NULL, SCR_NO_STATUS};
+
+/* ---------------- roll statistics: are the dice fair? ---------------- */
+
+static menu_item_t rs_items[DSTAT_TYPES + 2];
+static char rs_text[DSTAT_TYPES][24];
+static menu_t rs_menu = {S_DICE_ROLLSTATS, rs_items, 0, 0};
+static int rs_sides[DSTAT_TYPES + 2];   // the die of each item (0: not a die)
+
+static void rs_luck(char *b, int n)
+{
+    uint32_t c = dstat_count(&stats, 0);
+    if (!c) { snprintf(b, n, "%s", T(S_DICE_NO_ROLLS)); return; }
+    snprintf(b, n, T(S_DICE_LUCK_V), dstat_luck(&stats), (unsigned)c);
+}
+
+static void rs_mean(char *b, int n)
+{
+    int k = rs_sides[rs_menu.sel];
+    snprintf(b, n, T(S_DICE_MEAN_V), dstat_mean(&stats, k), (k + 1) / 2.0);
+}
+
+static void rs_reset(void)
+{
+    memset(&stats, 0, sizeof(stats));
+    stats_unsaved = 0;
+    settings_blob_save("dstats", &stats, sizeof(stats));
+    ui_toast(T(S_DELETED));
+    ui_pop();
+}
+
+static void rs_enter(lv_obj_t *root, void *arg)
+{
+    stats_load();
+    stats_save();
+    int n = 0;
+    rs_items[n] = (menu_item_t){.icon = IC_STAR, .str = S_DICE_LUCK, .value = rs_luck};
+    rs_sides[n++] = 0;
+    for (int t = 0; t < DSTAT_TYPES; t++) {
+        int k = dstat_sides[t];
+        uint32_t c = dstat_count(&stats, k);
+        if (!c) continue;
+        double p = dstat_fair_p(&stats, k);
+        snprintf(rs_text[t], sizeof(rs_text[t]), T(S_DICE_TYPE_N), k, (unsigned)c);
+        rs_items[n] = (menu_item_t){.icon = p < 0 ? IC_DICE : p < 0.01 ? IC_WARN : IC_CHECK, .str = -1,
+                                    .text = rs_text[t], .value = rs_mean, .open = &scr_dice_faces,
+                                    .arg = (void *)(intptr_t)k};
+        rs_sides[n++] = k;
+    }
+    if (n > 1) {
+        rs_items[n] = (menu_item_t){.icon = IC_TRASH, .str = S_DICE_STATS_RESET, .select = rs_reset, .confirm = true};
+        rs_sides[n++] = 0;
+    }
+    rs_menu.count = n;
+    if (rs_menu.sel >= n) rs_menu.sel = 0;
+    scr_menu.enter(root, &rs_menu);
+}
+static void rs_leave(void) { scr_menu.leave(); }
+static bool rs_event(ev_t e, int x, int y) { return scr_menu.event(e, x, y); }
+static void rs_tick(void) { scr_menu.tick(); }
+const screen_t scr_dice_rolls = {"dice-rolls", rs_enter, rs_leave, rs_event, rs_tick, 0};
+
+// one die: how often each face came up, against the expected line
+#define BARS_W 330
+#define BARS_H 150
+static void faces_enter(lv_obj_t *root, void *arg)
+{
+    int k = (int)(intptr_t)arg;
+    uint32_t c = dstat_count(&stats, k), f[100] = {0}, top = 1;
+    int o = 0, t = dstat_type(k);
+    for (int i = 0; i < t; i++) o += dstat_sides[i];
+    for (int v = 0; v < k; v++) { f[v] = stats.face[o + v]; if (f[v] > top) top = f[v]; }
+    double e = c / (double)k;
+    if (e > top) top = (uint32_t)ceil(e);
+    char b[64];
+    snprintf(b, sizeof(b), T(S_DICE_TYPE_N), k, (unsigned)c);
+    lv_obj_t *l = ui_label(root, &font_m, ui_accent(), b);
+    lv_obj_align(l, LV_ALIGN_TOP_MID, 0, 62);
+    snprintf(b, sizeof(b), T(S_DICE_MEAN_V), dstat_mean(&stats, k), (k + 1) / 2.0);
+    l = ui_label(root, &font_s, C_TEXT, b);
+    lv_obj_align(l, LV_ALIGN_TOP_MID, 0, 106);
+    // the bars, bottom-aligned in a box in the middle
+    int gap = k <= 20 ? 4 : 1, bw = (BARS_W - gap * (k - 1)) / k;
+    int x0 = SCR_C - (bw * k + gap * (k - 1)) / 2, y1 = SCR_C + 80;
+    for (int v = 0; v < k; v++) {
+        int h = (int)lround((double)f[v] * BARS_H / top);
+        lv_obj_t *r = lv_obj_create(root);
+        lv_obj_remove_style_all(r);
+        lv_obj_set_style_bg_color(r, ui_accent(), 0);
+        lv_obj_set_style_bg_opa(r, LV_OPA_COVER, 0);
+        lv_obj_set_size(r, bw, h < 2 ? 2 : h);
+        lv_obj_set_pos(r, x0 + v * (bw + gap), y1 - (h < 2 ? 2 : h));
+    }
+    // the expected count of every face
+    lv_obj_t *line = lv_obj_create(root);
+    lv_obj_remove_style_all(line);
+    lv_obj_set_style_bg_color(line, C_TEXT, 0);
+    lv_obj_set_style_bg_opa(line, LV_OPA_COVER, 0);
+    int ye = y1 - (int)lround(e * BARS_H / top);
+    lv_obj_set_size(line, bw * k + gap * (k - 1) + 16, 2);
+    lv_obj_set_pos(line, x0 - 8, ye);
+    // the faces at the ends, and the verdict
+    snprintf(b, sizeof(b), "1");
+    l = ui_label(root, &font_xs, C_DIM, b);
+    lv_obj_set_pos(l, x0, y1 + 6);
+    snprintf(b, sizeof(b), "%d", k);
+    l = ui_label(root, &font_xs, C_DIM, b);
+    lv_obj_align(l, LV_ALIGN_TOP_RIGHT, -(SCR_W - (x0 + bw * k + gap * (k - 1))), y1 + 6);
+    double p = dstat_fair_p(&stats, k);
+    l = ui_label(root, &font_s, p < 0 ? C_DIM : p < 0.01 ? C_WARN : ui_accent(),
+                 T(p < 0 ? S_DICE_FEW : p < 0.01 ? S_DICE_UNFAIR : S_DICE_FAIR));
+    lv_obj_set_width(l, 300);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(l, LV_ALIGN_TOP_MID, 0, y1 + 34);
+}
+
+static bool faces_event(ev_t e, int x, int y)
+{
+    if (e == EV_TAP) { ui_pop(); return true; }
+    return false;
+}
+
+const screen_t scr_dice_faces = {"dice-faces", faces_enter, NULL, faces_event, NULL, SCR_NO_STATUS};

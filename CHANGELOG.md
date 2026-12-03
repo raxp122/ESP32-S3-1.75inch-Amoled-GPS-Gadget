@@ -5,6 +5,18 @@ number of the published release (`0.1.<build>`).
 
 ## Next
 
+- **Dice**:
+  - swipe right now goes to the next die type (rightwards along the row), left to the previous;
+  - with 7 or more values (many dice, or advantage) the die outline makes room: the total at the
+    top and every value in large rows, readable up to 20d100;
+  - **Roll statistics** (options): every die ever rolled is counted per face (NVS, saved every 20
+    rolls and on leaving). Each die shows its mean against the expected one; a tap opens the
+    faces as bars against the expected line, with a chi-square verdict. A **luck** score
+    (0-100, 50 = average) and a reset;
+  - with a microSD every roll is also appended to `/amulet/dice/rolls.csv`.
+- **Trail**: "Delete saved" becomes "Manage saved": a place can be renamed (keyboard) or deleted.
+- `settings_blob_load/save`: other small data in the NVS next to the settings.
+
 - **Trail**: a saved place is shown as a compass. The rose (N/E/S/W and ticks) turns with the
   walker and a needle points to the place, with its name and distance in the middle. Until the
   direction is calibrated the rose is north up and the needle grey.

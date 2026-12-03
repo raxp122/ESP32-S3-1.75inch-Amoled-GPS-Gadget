@@ -75,6 +75,8 @@ void settings_save(void) {}
 void settings_mark(void) {}
 void settings_flush(void) {}
 void settings_reset(void) {}
+bool settings_blob_load(const char *k, void *b, size_t n) { (void)k; (void)b; (void)n; return false; }
+void settings_blob_save(const char *k, const void *b, size_t n) { (void)k; (void)b; (void)n; }
 uint16_t *settings_interval(int f) { return f == 1 ? &g_set.disp_int_img_s : f == 2 ? &g_set.disp_int_anim_s : &g_set.disp_int_all_s; }
 
 /* ---- wifi ---- */

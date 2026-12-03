@@ -166,6 +166,20 @@ static void save_places(void)
 int places_count(void) { load_places(); return n_places; }
 const place_t *place_get(int i) { load_places(); return i >= 0 && i < n_places ? &places[i] : NULL; }
 
+static void clean_name(char *name)
+{
+    for (char *c = name; *c; c++) if (*c == ',' || *c == '\n' || *c == '\r') *c = ' ';
+}
+
+void place_rename(int i, const char *name)
+{
+    load_places();
+    if (i < 0 || i >= n_places || !name[0]) return;
+    strlcpy(places[i].name, name, sizeof(places[i].name));
+    clean_name(places[i].name);
+    save_places();
+}
+
 bool place_add(const char *name, double lat, double lon)
 {
     load_places();
@@ -173,7 +187,7 @@ bool place_add(const char *name, double lat, double lon)
     place_t *p = &places[n_places++];
     p->p = (geo_pt_t){lat, lon, now_unix()};
     strlcpy(p->name, name, sizeof(p->name));
-    for (char *c = p->name; *c; c++) if (*c == ',' || *c == '\n' || *c == '\r') *c = ' ';
+    clean_name(p->name);
     save_places();
     return true;
 }

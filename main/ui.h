@@ -176,9 +176,11 @@ extern const screen_t scr_menu;             // arg = menu_t*
 extern const screen_t scr_home, scr_gallery, scr_pendant, scr_upload, scr_clock, scr_info,
                       scr_quick, scr_settings, scr_wifi, scr_wifi_scan, scr_wifi_portal, scr_ota,
                       scr_keyboard, scr_dice, scr_dice_favs, scr_dice_hist, scr_dice_stats,
+                      scr_dice_rolls, scr_dice_faces,
                       scr_calendar, scr_calendar_day, scr_battery_off,
                       scr_tarot, scr_tarot_meaning, scr_tarot_reading,
                       scr_trail, scr_trail_rec, scr_trail_guide, scr_trail_save, scr_trail_del,
+                      scr_trail_place,
                       scr_gps_info, scr_gps_qr;
 void settings_open_battery(void);   // Settings › Battery, on the power-off threshold
 
