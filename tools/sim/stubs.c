@@ -270,3 +270,10 @@ void gps_get(gps_info_t *g, float *heading)
 void board_i2c_lock(void) {}
 void board_i2c_unlock(void) {}
 uint32_t board_gps_last_len(void) { return 0; }
+
+/* ---- diag ---- */
+void diag_screen(const char *n) { (void)n; }
+void diag_phase(const char *p) { (void)p; }
+void diag_last(char *b, size_t n) { snprintf(b, n, "dice timers | lvgl LoadProhibited 42012345 42023456"); }
+const char *diag_last_screen(void) { return "dice"; }
+bool diag_last_hang(void) { return false; }

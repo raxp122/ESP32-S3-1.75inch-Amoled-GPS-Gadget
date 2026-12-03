@@ -5,6 +5,7 @@
 #include "display.h"
 #include "board.h"
 #include "power.h"
+#include "diag.h"
 #include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -166,6 +167,7 @@ static void send_area_locked(const uint16_t *frame, int x1, int y1, int x2, int 
 
 static void flush_cb(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 {
+    diag_phase("flush");
     if (!dark && !direct) send_area((const uint16_t *)px, a->x1, a->y1, a->x2, a->y2, true);
     lv_display_flush_ready(d);
 }
@@ -331,11 +333,15 @@ void display_unlock(void) { xSemaphoreGiveRecursive(lv_mux); }
 static void lvgl_task(void *arg)
 {
     for (;;) {
+        diag_beat();
+        diag_phase("lock");
         display_lock();
         power_boost_begin();   // full speed only while LVGL works
+        diag_phase("timers");
         uint32_t wait = lv_timer_handler();
         power_boost_end();
         display_unlock();
+        diag_phase("wait");
         if (wait < 5) wait = 5;
         if (wait > (dark ? 200u : 30u)) wait = dark ? 200 : 30;
         vTaskDelay(pdMS_TO_TICKS(wait));

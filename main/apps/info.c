@@ -6,6 +6,8 @@
 #include "ota.h"
 #include "packs.h"
 #include "esp_system.h"
+#include "diag.h"
+#include <string.h>
 #include "sd.h"
 #include "settings.h"
 #include "wifi_mgr.h"
@@ -53,7 +55,9 @@ static void v_restart(char *b, int n)
     char why[48];
     switch (r) {
     case ESP_RST_POWERON: snprintf(why, sizeof(why), "%s", T(S_RST_POWERON)); break;
-    case ESP_RST_SW: case ESP_RST_DEEPSLEEP: snprintf(why, sizeof(why), "%s", T(S_RST_RESTART)); break;
+    case ESP_RST_SW: case ESP_RST_DEEPSLEEP:   // the hang check restarts too
+        snprintf(why, sizeof(why), "%s", T(diag_last_hang() ? S_RST_WATCHDOG : S_RST_RESTART));
+        break;
     case ESP_RST_PANIC: snprintf(why, sizeof(why), "%s", T(S_RST_CRASH)); break;
     case ESP_RST_INT_WDT: case ESP_RST_TASK_WDT: case ESP_RST_WDT: snprintf(why, sizeof(why), "%s", T(S_RST_WATCHDOG)); break;
     case ESP_RST_BROWNOUT: snprintf(why, sizeof(why), "%s", T(S_RST_BROWNOUT)); break;
@@ -65,9 +69,41 @@ static void v_restart(char *b, int n)
         snprintf(why, sizeof(why), "%s", T(off == OFF_BATTERY ? S_RST_OFF_BATTERY : off == OFF_MENU ? S_RST_OFF_MENU : S_RST_OFF_BUTTON));
     int p, h;
     if (r != ESP_RST_POWERON && packs_crumb(&p, &h)) snprintf(b, n, T(S_RST_DURING_DL), why, p, h);
-    else if (r != ESP_RST_POWERON && r != ESP_RST_SW && ui_last_screen()[0]) snprintf(b, n, "%s \xC2\xB7 %s", why, ui_last_screen());
+    else if (r != ESP_RST_POWERON && (r != ESP_RST_SW || diag_last_hang()) && diag_last_screen()[0])
+        snprintf(b, n, "%s \xC2\xB7 %s", why, diag_last_screen());
     else snprintf(b, n, "%s", why);
 }
+
+// the record of the last restart as a QR code, to send it (decoded with the release's amulet.elf)
+static void q_enter(lv_obj_t *root, void *arg)
+{
+    static char t[400];
+    char d[200], why[96];
+    diag_last(d, sizeof(d));
+    v_restart(why, sizeof(why));
+    snprintf(t, sizeof(t), "AmuletOS %s restart %d\n%s\n%s", ota_current(), (int)esp_reset_reason(), why, d[0] ? d : "-");
+    lv_obj_t *box = lv_obj_create(root);
+    lv_obj_remove_style_all(box);
+    lv_obj_set_size(box, 300, 300);
+    lv_obj_set_style_bg_color(box, lv_color_white(), 0);
+    lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(box, 24, 0);
+    lv_obj_center(box);
+    lv_obj_t *qr = lv_qrcode_create(box);
+    lv_qrcode_set_size(qr, 270);
+    lv_qrcode_set_dark_color(qr, lv_color_black());
+    lv_qrcode_set_light_color(qr, lv_color_white());
+    lv_obj_center(qr);
+    lv_qrcode_update(qr, t, strlen(t));
+}
+
+static bool q_event(ev_t e, int x, int y)
+{
+    if (e == EV_TAP) { ui_pop(); return true; }
+    return false;
+}
+
+static const screen_t scr_diag_qr = {"diag-qr", q_enter, NULL, q_event, NULL, SCR_NO_STATUS};
 
 static const menu_item_t items[] = {
     {IC_BAT_FULL, S_INFO_BATTERY, NULL, v_battery},
@@ -79,7 +115,7 @@ static const menu_item_t items[] = {
     {IC_GEM, S_INFO_VERSION, NULL, v_version},
     {IC_CHIP, S_INFO_MEMORY, NULL, v_mem},
     {IC_HOURGLASS, S_INFO_UPTIME, NULL, v_uptime},
-    {IC_CHIP, S_INFO_RESTART, NULL, v_restart},
+    {IC_CHIP, S_INFO_RESTART, NULL, v_restart, NULL, NULL, &scr_diag_qr},
 };
 static menu_t info_menu = {S_APP_INFO, items, sizeof(items) / sizeof(items[0]), 0};
 

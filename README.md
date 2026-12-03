@@ -133,7 +133,12 @@ any app, Settings by default (Settings › Screen › Shortcut at the bottom).
 - **Settings**: Wi-Fi, screen (brightness, rotation 0/90/180/270 for how the board sits in the
   case, accent colour, auto off), pendant, night, updates, language (Italian / English), time
   zone, system.
-- **Info**: battery, power, microSD, network, firmware, memory.
+- **Info**: battery, power, microSD, network, firmware, memory, last restart. The last restart
+  says why (power on, switched off by battery / button / menu, crash, hang, voltage drop) and,
+  after a crash or a hang, which screen was open; a tap shows it as a QR code with the crash
+  addresses, decoded with the `amulet.elf` of the release:
+  `xtensa-esp32s3-elf-addr2line -pfiaCe amulet.elf <addresses>`. A stuck interface (no LVGL
+  loop for 45 s) restarts the pendant instead of leaving it frozen.
 - **Calendar**: three concentric rings, see below.
 - **Tarot**: 78 round cards in a neon style, see below.
 - **Trail** (-G board): record a walk and go back along it, save places and walk to them, see below.

@@ -5,6 +5,15 @@ number of the published release (`0.1.<build>`).
 
 ## Next
 
+- Crash and hang diagnostics (`main/diag.*`):
+  - after a crash, the task, the exception and the first return addresses are kept in RTC
+    memory (the ESP-IDF panic handler is wrapped). Info › Last restart shows the screen that was
+    open, and a tap shows all of it as a QR code;
+  - the release now carries `amulet.elf` to decode those addresses;
+  - an LVGL task stuck for 45 s (a deadlock) restarts the pendant with a record of what it was
+    doing, instead of leaving the screen frozen;
+  - the task watchdog restarts on a busy loop that starves the idle task (timeout 10 s).
+
 - Stability and battery (Dice, Tarot): with the screen off, shaking no longer rolls or draws,
   and the shake timer slows from 40 ms to 1 s. Before, the IMU was read 25 times a second
   (no light sleep), and a pendant swinging on the neck rolled on and on, writing to the card
