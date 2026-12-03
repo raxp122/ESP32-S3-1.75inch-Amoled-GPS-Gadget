@@ -188,7 +188,8 @@ static const char *const tab[S_COUNT][LANG_COUNT] = {
     [S_APP_TRAIL] = {"Sentiero", "Trail"},
     [S_GPS_NONE] = {"GPS non trovato", "No GPS found"},
     [S_GPS_SEARCH] = {"Cerco i satelliti", "Looking for satellites"},
-    [S_GPS_IN_VIEW] = {"%d in vista. All'aperto, con il cielo libero", "%d in view. Outdoors, with a clear sky"},
+    [S_GPS_IN_VIEW] = {"%d in vista, %d con segnale. All'aperto, con il cielo libero",
+                       "%d in view, %d heard. Outdoors, with a clear sky"},
     [S_GPS_STARTING] = {"Accendo il GPS\xE2\x80\xA6", "Starting the GPS\xE2\x80\xA6"},
     [S_GPS_LAT] = {"Latitudine", "Latitude"},
     [S_GPS_LON] = {"Longitudine", "Longitude"},
@@ -244,6 +245,10 @@ static const char *const tab[S_COUNT][LANG_COUNT] = {
     [S_TR_NO_SD] = {"Serve la microSD", "A microSD is needed"},
     [S_TR_BACK_SHORT] = {"Torna indietro", "Go back"},
     [S_TR_REC_SUB] = {"%d punti  \xC2\xB7  %u h %02u min", "%d points  \xC2\xB7  %u h %02u min"},
+    [S_CARD_N] = {"N", "N"},
+    [S_CARD_E] = {"E", "E"},
+    [S_CARD_S] = {"S", "S"},
+    [S_CARD_W] = {"O", "W"},
 };
 
 const char *T(int id)

@@ -245,6 +245,7 @@ int sim_gps;
 void gps_start(void) {}
 void gps_set_listener(void (*cb)(const gps_info_t *info)) { (void)cb; }
 void gps_stop(void) {}
+uint32_t gps_wakes(uint32_t *r) { if (r) *r = 0; return 1; }
 gps_state_t gps_state(void) { return sim_gps ? GPS_RUNNING : GPS_STARTING; }
 void gps_stats(uint32_t *r, uint32_t *e, uint32_t *err, int *last, int *code) { *r = 12; *e = 0; *err = 0; *last = 0; *code = 0; }
 void gps_raw(char *r, char *g, int n) { snprintf(r, n, "$GNRMC,101530.000,V,,,,,,,281126,,,N"); snprintf(g, n, "$GPGSV,1,1,00"); }
@@ -255,6 +256,7 @@ void gps_get(gps_info_t *g, float *heading)
     memset(g, 0, sizeof(*g));
     g->sentences = sim_gps ? 120 : 0;
     g->sats_view = 9;
+    g->sats_heard = sim_gps ? 4 : 0;
     *heading = -1;
     if (sim_gps < 2) return;
     g->fix = true; g->lat = 45.4642; g->lon = 9.19; g->alt_m = 122; g->hdop = 0.9f;

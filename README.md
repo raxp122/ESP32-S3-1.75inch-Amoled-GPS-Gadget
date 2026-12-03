@@ -196,8 +196,9 @@ flies. Black screen, a thin line and a dot on the rim, so the AMOLED stays mostl
   reached within 20 m, and a shortcut to an older point skips ahead. The big number is the
   distance left to the start.
 - **Save this place** (a parked car...): waits for a good fix, then asks for a name (keyboard;
-  empty: "Place N"). A saved place shows its distance in the menu; a tap guides you there the
-  same way, as the crow flies (arrived within 15 m). **Delete saved** removes places and the
+  empty: "Place N"). A saved place shows its distance in the menu; a tap opens a compass: the
+  rose turns with you and a needle points to the place as the crow flies, with the distance in
+  the middle (arrived within 15 m). **Delete saved** removes places and the
   trail. Places live in `/amulet/trail/places.txt`.
 - **GPS details**: coordinates, speed, direction and whether it is calibrated, satellites,
   accuracy, altitude, UTC time, messages, the I2C link, and a QR code with the diagnostics.

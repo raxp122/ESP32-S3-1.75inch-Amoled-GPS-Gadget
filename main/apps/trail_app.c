@@ -4,7 +4,8 @@
 // direction (gps.c). While a trail is recorded (trail.c, also with the app closed) a point is
 // kept every 30 s; "Retrace your steps" then shows the walked line around the pendant and a
 // dot on the rim that points to the next point back, with the distance left. A saved place
-// (a parked car...) is shown the same way: as the crow flies, walk in that direction.
+// (a parked car...) is shown as a compass: the rose turns with the walker and a needle points
+// to the place, as the crow flies.
 // The direction is known after a few steps with the screen forward; until then the view is
 // north up and a line asks to walk.
 #include "ui.h"
@@ -25,6 +26,9 @@
 #define VIEW_PTS  240        // points of the drawn line (a long trail is thinned)
 #define RIM_R     196        // the direction dot on the rim
 #define ARRIVE_M  15         // a place counts as reached this close
+#define ROSE_R    186        // the compass rose of a place: letters and ticks
+#define NEEDLE_R0 96         // the needle to the place, from here...
+#define NEEDLE_R1 152        // ...to its tip
 
 /* ---------------- drawing helpers ---------------- */
 
@@ -120,7 +124,7 @@ static void searching_text(lv_obj_t *title, lv_obj_t *sub)
     char b[96];
     if (gps_state() == GPS_ABSENT) { ui_set_text(title, T(S_GPS_NONE)); ui_set_text(sub, ""); return; }
     ui_set_text(title, T(S_GPS_SEARCH));
-    if (g.sentences) snprintf(b, sizeof(b), T(S_GPS_IN_VIEW), g.sats_view);
+    if (g.sentences) snprintf(b, sizeof(b), T(S_GPS_IN_VIEW), g.sats_view, g.sats_heard);
     else snprintf(b, sizeof(b), "%s", T(S_GPS_STARTING));
     ui_set_text(sub, b);
 }
@@ -251,9 +255,68 @@ static int g_mode;              // -1: back along the trail, else the place
 static int g_target;            // the trail point to walk to (-1: back at the start)
 static bool g_started, g_arrived, g_told;
 static lv_obj_t *g_line, *g_me, *g_tdot, *g_rim, *g_north, *g_hint, *g_big, *g_sub, *g_icon;
+// a place is shown as a compass: the rose turning with the walker, a needle to the place
+static lv_obj_t *g_card[4], *g_tick[8], *g_needle;
+static lv_point_precise_t g_needle_pts[5];
+static int g_layout = -1;       // 0: searching / arrived, 1: the trail, 2: the compass
 static lv_point_precise_t g_pts[VIEW_PTS];
 static double g_drawn_lat, g_drawn_lon;
 static float g_drawn_rot = 999;
+
+static void at_angle(lv_obj_t *o, float r, float deg)
+{
+    float a = deg * (float)M_PI / 180;
+    lv_obj_align(o, LV_ALIGN_CENTER, (int)lroundf(r * sinf(a)), (int)lroundf(-r * cosf(a)));
+}
+
+// the labels move with what is shown: the compass keeps its middle free for the needle
+static void g_set_layout(int l)
+{
+    if (l == g_layout) return;
+    g_layout = l;
+    bool rose = l == 2;
+    for (int i = 0; i < 4; i++) lv_obj_update_flag(g_card[i], LV_OBJ_FLAG_HIDDEN, !rose);
+    for (int i = 0; i < 8; i++) lv_obj_update_flag(g_tick[i], LV_OBJ_FLAG_HIDDEN, !rose);
+    lv_obj_update_flag(g_needle, LV_OBJ_FLAG_HIDDEN, !rose);
+    if (l == 0) {   // the icon, a title and a few lines under it
+        lv_obj_align(g_big, LV_ALIGN_CENTER, 0, 30);
+        lv_obj_align(g_sub, LV_ALIGN_TOP_MID, 0, SCR_C + 62);
+        lv_obj_set_width(g_sub, 320);
+        lv_label_set_long_mode(g_sub, LV_LABEL_LONG_WRAP);
+    } else if (rose) {
+        lv_obj_align(g_sub, LV_ALIGN_CENTER, 0, -54);
+        lv_obj_align(g_big, LV_ALIGN_CENTER, 0, 4);
+        lv_obj_align(g_hint, LV_ALIGN_CENTER, 0, 62);
+        lv_obj_set_width(g_sub, 200);
+        lv_label_set_long_mode(g_sub, LV_LABEL_LONG_DOT);
+        lv_obj_set_width(g_hint, 240);
+    } else {
+        lv_obj_align(g_sub, LV_ALIGN_CENTER, 0, 154);
+        lv_obj_align(g_big, LV_ALIGN_CENTER, 0, 104);
+        lv_obj_align(g_hint, LV_ALIGN_CENTER, 0, -118);
+        lv_obj_set_width(g_sub, 300);
+        lv_label_set_long_mode(g_sub, LV_LABEL_LONG_DOT);
+        lv_obj_set_width(g_hint, 260);
+    }
+}
+
+// the compass of a place: rot = the direction at the top, bearing = where the place is
+static void g_compass(float rot, float bearing, bool good)
+{
+    for (int i = 0; i < 4; i++) at_angle(g_card[i], ROSE_R, i * 90 - rot);
+    for (int i = 0; i < 8; i++) at_angle(g_tick[i], ROSE_R, (i / 2) * 90 + (i % 2 ? 60 : 30) - rot);
+    float a = (bearing - rot) * (float)M_PI / 180, sx = sinf(a), cx = -cosf(a);
+    float px = cosf(a), py = sinf(a);   // across the needle
+    float tx = SCR_C + NEEDLE_R1 * sx, ty = SCR_C + NEEDLE_R1 * cx;
+    float bx = SCR_C + (NEEDLE_R1 - 26) * sx, by = SCR_C + (NEEDLE_R1 - 26) * cx;
+    g_needle_pts[0] = (lv_point_precise_t){SCR_C + NEEDLE_R0 * sx, SCR_C + NEEDLE_R0 * cx};
+    g_needle_pts[1] = (lv_point_precise_t){tx, ty};
+    g_needle_pts[2] = (lv_point_precise_t){bx + 20 * px, by + 20 * py};
+    g_needle_pts[3] = (lv_point_precise_t){tx, ty};
+    g_needle_pts[4] = (lv_point_precise_t){bx - 20 * px, by - 20 * py};
+    lv_line_set_points(g_needle, g_needle_pts, 5);
+    lv_obj_set_style_line_color(g_needle, good ? ui_accent() : C_DIM, 0);
+}
 
 static void g_update(void)
 {
@@ -267,6 +330,7 @@ static void g_update(void)
     const geo_pt_t *p = trail_points();
     if (!place && n == 0) { ui_pop(); return; }   // the trail was deleted meanwhile
     if (!g.fix) {
+        g_set_layout(0);
         lv_obj_add_flag(g_line, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(g_tdot, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(g_rim, LV_OBJ_FLAG_HIDDEN);
@@ -295,6 +359,7 @@ static void g_update(void)
         left = geo_distance_m(g.lat, g.lon, tlat, tlon) + track_length_m(p, 0, g_target);
     }
     if (g_arrived) {
+        g_set_layout(0);
         if (!g_told) { g_told = true; ui_toast(T(S_TR_ARRIVED)); }
         lv_obj_add_flag(g_line, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(g_tdot, LV_OBJ_FLAG_HIDDEN);
@@ -310,11 +375,24 @@ static void g_update(void)
         return;
     }
     lv_obj_add_flag(g_icon, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_remove_flag(g_me, LV_OBJ_FLAG_HIDDEN);
     // direction up once known, north up until then
     heading_quality_t q = gps_heading_quality();
     bool up = heading >= 0 && q != HEADING_UNKNOWN;
     float rot = up ? heading : 0;
+    char b[48];
+    if (place) {
+        g_set_layout(2);
+        g_compass(rot, (float)geo_bearing_deg(g.lat, g.lon, tlat, tlon), q == HEADING_GOOD);
+        lv_obj_update_flag(g_hint, LV_OBJ_FLAG_HIDDEN, q == HEADING_GOOD);
+        if (q != HEADING_GOOD) ui_set_text(g_hint, T(q == HEADING_UNKNOWN ? S_MAP_WALK : S_MAP_RECAL));
+        lv_obj_set_style_text_font(g_big, &font_l, 0);
+        fmt_distance(left, b, sizeof(b));
+        ui_set_text(g_big, b);
+        ui_set_text(g_sub, pl->name);
+        return;
+    }
+    g_set_layout(1);
+    lv_obj_remove_flag(g_me, LV_OBJ_FLAG_HIDDEN);
     double d = geo_distance_m(g.lat, g.lon, tlat, tlon);
     // the dot on the rim: where to walk
     float rel = wrap180((float)geo_bearing_deg(g.lat, g.lon, tlat, tlon) - rot) * (float)M_PI / 180;
@@ -342,11 +420,10 @@ static void g_update(void)
     }
     lv_obj_update_flag(g_hint, LV_OBJ_FLAG_HIDDEN, q == HEADING_GOOD);
     if (q != HEADING_GOOD) ui_set_text(g_hint, T(q == HEADING_UNKNOWN ? S_MAP_WALK : S_MAP_RECAL));
-    char b[48];
     lv_obj_set_style_text_font(g_big, &font_l, 0);
     fmt_distance(left, b, sizeof(b));
     ui_set_text(g_big, b);
-    ui_set_text(g_sub, place ? pl->name : T(S_TR_START));
+    ui_set_text(g_sub, T(S_TR_START));
 }
 
 static void g_enter(lv_obj_t *root, void *arg)
@@ -354,6 +431,7 @@ static void g_enter(lv_obj_t *root, void *arg)
     g_mode = (int)(intptr_t)arg;
     g_started = g_arrived = g_told = false;
     g_drawn_rot = 999;
+    g_layout = -1;
     gps_start();
     g_line = line_obj(root, ui_accent_dark(), 6);
     g_tdot = dot_obj(root, 18, C_TEXT);
@@ -368,7 +446,7 @@ static void g_enter(lv_obj_t *root, void *arg)
     g_north = ui_label(root, &font_s, C_WARN, "N");
     lv_obj_add_flag(g_north, LV_OBJ_FLAG_HIDDEN);
     g_icon = ui_label(root, &font_icon, ui_accent(), IC_SATELLITE);
-    lv_obj_align(g_icon, LV_ALIGN_CENTER, 0, -70);
+    lv_obj_align(g_icon, LV_ALIGN_CENTER, 0, -50);
     g_hint = ui_label(root, &font_xs, ui_accent(), "");
     lv_obj_set_width(g_hint, 260);
     lv_label_set_long_mode(g_hint, LV_LABEL_LONG_WRAP);
@@ -384,6 +462,12 @@ static void g_enter(lv_obj_t *root, void *arg)
     lv_obj_set_width(g_sub, 300);
     lv_label_set_long_mode(g_sub, LV_LABEL_LONG_DOT);
     lv_obj_align(g_sub, LV_ALIGN_CENTER, 0, 154);
+    for (int i = 0; i < 8; i++) g_tick[i] = dot_obj(root, 8, C_DIM);
+    for (int i = 0; i < 4; i++) {
+        g_card[i] = ui_label(root, &font_s, i == 0 ? C_WARN : C_TEXT, T(S_CARD_N + i));
+        lv_obj_add_flag(g_card[i], LV_OBJ_FLAG_HIDDEN);
+    }
+    g_needle = line_obj(root, ui_accent(), 12);
     g_update();
 }
 
@@ -617,7 +701,12 @@ static void v_head(char *b, int n)
     if (gh < 0) { snprintf(b, n, "%s", T(S_MAP_WALK_SHORT)); return; }
     snprintf(b, n, "%d\xC2\xB0  \xC2\xB7  %s", (int)lroundf(gh) % 360, T(gps_heading_quality() == HEADING_GOOD ? S_MAP_CALIBRATED : S_MAP_STALE));
 }
-static void v_sats(char *b, int n) { refresh(); snprintf(b, n, "%d / %d  \xC2\xB7  %d dB-Hz", gi.sats_used, gi.sats_view, gi.snr_max); }
+// used / heard / in view, and the strongest signal
+static void v_sats(char *b, int n)
+{
+    refresh();
+    snprintf(b, n, "%d / %d / %d  \xC2\xB7  %d dB-Hz", gi.sats_used, gi.sats_heard, gi.sats_view, gi.snr_max);
+}
 static void v_acc(char *b, int n)
 {
     refresh();
@@ -689,12 +778,14 @@ static void q_enter(lv_obj_t *root, void *arg)
     char rmc[48], gsv[48], ack[48];
     gps_raw(rmc, gsv, sizeof(rmc));
     gps_cmd_state(ack, sizeof(ack), &cerr);
+    uint32_t resets, wakes = gps_wakes(&resets);
     snprintf(t, sizeof(t),
              "AmuletOS %s GPS\nstate %d reads %u empty %u err %u last #%d code 0x%x len %u\n"
-             "fix %d sats %d/%d snr %d hdop %.1f msgs %u bad %u\nheading %.0f q %d\ncmd %d %s\n%s\n%s",
+             "fix %d sats %d/%d/%d snr %d hdop %.1f msgs %u bad %u\nheading %.0f q %d\ncmd %d %s wake %u reset %u\n%s\n%s",
              ota_current(), (int)gps_state(), (unsigned)r, (unsigned)e, (unsigned)err, last, (unsigned)code,
-             (unsigned)board_gps_last_len(), g.fix, g.sats_used, g.sats_view, g.snr_max, g.hdop, (unsigned)g.sentences,
-             (unsigned)g.bad, h, (int)gps_heading_quality(), cerr, ack, rmc, gsv);
+             (unsigned)board_gps_last_len(), g.fix, g.sats_used, g.sats_heard, g.sats_view, g.snr_max, g.hdop,
+             (unsigned)g.sentences, (unsigned)g.bad, h, (int)gps_heading_quality(), cerr, ack, (unsigned)wakes,
+             (unsigned)resets, rmc, gsv);
     lv_obj_t *box = lv_obj_create(root);
     lv_obj_remove_style_all(box);
     lv_obj_set_size(box, 300, 300);

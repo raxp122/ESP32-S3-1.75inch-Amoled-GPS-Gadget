@@ -132,9 +132,10 @@ typedef struct {
     uint8_t  hh, mm, ss, day, mon;
     uint16_t year;
     uint32_t sentences, bad;      // valid sentences, bad checksums
+    uint8_t  sats_heard;          // of those in view, how many are heard (a signal in the last second)
 } gps_info_t;
 
-typedef struct { gps_info_t info; char buf[120]; uint8_t n; bool in_line; uint16_t acc_view; uint8_t acc_snr; } nmea_t;
+typedef struct { gps_info_t info; char buf[120]; uint8_t n; bool in_line; uint16_t acc_view, acc_heard; uint8_t acc_snr; } nmea_t;
 
 void   nmea_init(nmea_t *p);
 void   nmea_feed(nmea_t *p, const char *data, size_t len);   // any chunks, noise in between is skipped

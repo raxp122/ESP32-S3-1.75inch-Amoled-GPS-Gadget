@@ -348,9 +348,13 @@ int main(int argc, char **argv)
     for (int i = 0; i < 3; i++) ev(EV_DIAL_CW, 400, 200);   // the parked car
     run(300);
     shot("56_trail_menu_place");
+    sim_gps = 2;                       // the compass north up until the direction is known
     ev(EV_TAP, SCR_C, SCR_C);
     run(600);
-    shot("56b_trail_place");
+    shot("56b_trail_place_north");
+    sim_gps = 3;
+    run(600);
+    shot("56c_trail_place");
     ev(EV_BOOT_CLICK, 0, 0);
     for (int i = 0; i < 3; i++) ev(EV_DIAL_CW, 400, 200);   // GPS details, then the QR
     ev(EV_TAP, SCR_C, SCR_C);
