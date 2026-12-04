@@ -242,6 +242,13 @@ int main(int argc, char **argv)
     ev(EV_TAP, SCR_C, SCR_C);
     run(900);
     shot("31_dice_d20");
+    for (int i = 0; i < 9; i++) ev(EV_DIAL_CW, 400, 200);         // 10d20: natural 20s and 1s counted
+    for (int k = 0; k < 6; k++) {
+        ev(EV_TAP, SCR_C, SCR_C);
+        run(900);
+    }
+    shot("31b_dice_10d20");
+    for (int i = 0; i < 9; i++) ev(EV_DIAL_CCW, 400, 200);
     ev(EV_SWIPE_UP, SCR_C, 300);       // advantage
     ev(EV_TAP, SCR_C, SCR_C);
     run(900);

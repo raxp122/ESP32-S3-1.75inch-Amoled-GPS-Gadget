@@ -242,6 +242,23 @@ static void widen(char *b, size_t size)
     snprintf(b, size, "%s", t);
 }
 
+// natural 20s and 1s: one die names it, several dice count both
+static void nat_text(const dice_result_t *r, char *b, int n)
+{
+    b[0] = 0;
+    if (r->kept_n <= 1) {
+        if (r->crit) snprintf(b, n, "%s", T(S_DICE_CRIT));
+        else if (r->fumble) snprintf(b, n, "%s", T(S_DICE_FUMBLE));
+        return;
+    }
+    int o = 0;
+    if (r->n20) o = snprintf(b, n, T(S_DICE_NAT20_N), r->n20);
+    if (r->n1 && o < n) {
+        if (o) o += snprintf(b + o, n - o, "  \xC2\xB7  ");
+        if (o < n) snprintf(b + o, n - o, T(S_DICE_NAT1_N), r->n1);
+    }
+}
+
 static void show_result(void)
 {
     char b[DICE_MAX * 2 * 10];
@@ -281,8 +298,9 @@ static void show_result(void)
     }
     lv_label_set_text(break_l, b);
     lv_obj_set_style_text_color(break_l, C_DIM, 0);
-    if (last.crit) { ui_set_text(mode_l, T(S_DICE_CRIT)); lv_obj_set_style_text_color(mode_l, C_GOLD, 0); }
-    else if (last.fumble) { ui_set_text(mode_l, T(S_DICE_FUMBLE)); lv_obj_set_style_text_color(mode_l, C_WARN, 0); }
+    char nat[64];
+    nat_text(&last, nat, sizeof(nat));
+    if (nat[0]) { ui_set_text(mode_l, nat); lv_obj_set_style_text_color(mode_l, last.n20 ? C_GOLD : C_WARN, 0); }
     else { lv_obj_set_style_text_color(mode_l, C_DIM, 0); header(); }
 }
 
@@ -586,7 +604,9 @@ static void h_value(char *b, int n)
         return;
     }
     dice_breakdown(&h->res, d, sizeof(d));
-    snprintf(b, n, "%s%s", h->res.crit ? T(S_DICE_CRIT) : h->res.fumble ? T(S_DICE_FUMBLE) : "", h->res.n > 1 ? d : "");
+    char nat[64];
+    nat_text(&h->res, nat, sizeof(nat));
+    snprintf(b, n, "%s%s%s", nat, nat[0] && h->res.n > 1 ? "  \xC2\xB7  " : "", h->res.n > 1 ? d : "");
 }
 
 static void h_enter(lv_obj_t *root, void *arg)

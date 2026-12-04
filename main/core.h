@@ -228,6 +228,7 @@ typedef struct {
     bool    crit, fumble;            // d20: a kept natural 20 / natural 1; Daggerheart: crit = doubles
     int8_t  dh;                      // Daggerheart: DH_HOPE / DH_FEAR / DH_CRIT, else DH_NONE
     uint8_t hope, fear, d6;          // Daggerheart dice (d6 = 0 without advantage/disadvantage)
+    uint8_t n20, n1, kept_n;         // d20: how many kept natural 20s / 1s, and kept dice
 } dice_result_t;
 
 typedef uint32_t (*dice_rng_t)(void *ctx);   // 32 random bits

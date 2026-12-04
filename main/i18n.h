@@ -249,6 +249,8 @@ typedef enum {
     S_TR_NO_SD,
     S_TR_REC_SUB,
     S_TR_RENAME,
+    S_DICE_NAT20_N,
+    S_DICE_NAT1_N,
     S_DICE_ROLLSTATS,
     S_DICE_LUCK,
     S_DICE_LUCK_V,

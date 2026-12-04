@@ -130,7 +130,18 @@ static void test_dice(void)
     s.sides = 6;
     f.i = 0;
     dice_roll(&s, seq_rng, &f, &r);
-    CHECK(!r.fumble && !r.crit);
+    CHECK(!r.fumble && !r.crit && r.n1 == 0);
+    // several d20: every natural 20 and natural 1 is counted (the dropped ones are not)
+    uint32_t v6[] = {19, 0, 19, 9, 0};   // 20 1 20 10 1
+    seq_t m = {v6, 5, 0};
+    s = (dice_spec_t){5, 20, 0, DICE_NORMAL, 0};
+    dice_roll(&s, seq_rng, &m, &r);
+    CHECK(r.n20 == 2 && r.n1 == 2 && r.kept_n == 5 && r.crit && !r.fumble);
+    uint32_t v7[] = {0, 19};             // advantage: 1 and 20, the 20 kept
+    seq_t m2 = {v7, 2, 0};
+    s = (dice_spec_t){1, 20, 0, DICE_ADV, 0};
+    dice_roll(&s, seq_rng, &m2, &r);
+    CHECK(r.n20 == 1 && r.n1 == 0 && r.kept_n == 1);
     // 4d6 drop the lowest
     uint32_t v5[] = {2, 0, 5, 3};   // 3 1 6 4 -> 13
     seq_t d = {v5, 4, 0};

@@ -691,8 +691,9 @@ void dice_roll(const dice_spec_t *sp, dice_rng_t rng, void *ctx, dice_result_t *
     for (int i = 0; i < r->n; i++) {
         if (!r->kept[i]) continue;
         r->total += r->val[i];
-        if (s.sides == 20 && r->val[i] == 20) r->crit = true;
-        if (s.sides == 20 && r->val[i] == 1) r->fumble = true;
+        r->kept_n++;
+        if (s.sides == 20 && r->val[i] == 20) { r->crit = true; r->n20++; }
+        if (s.sides == 20 && r->val[i] == 1) { r->fumble = true; r->n1++; }
     }
     if (r->crit) r->fumble = false;   // a 20 among the kept dice wins
 }

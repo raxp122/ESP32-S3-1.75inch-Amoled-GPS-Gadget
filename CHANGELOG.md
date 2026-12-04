@@ -5,6 +5,10 @@ number of the published release (`0.1.<build>`).
 
 ## Next
 
+- Dice: with several d20 the natural 20s and natural 1s are counted ("Natural 20s: 2 · Natural
+  1s: 1", also in the history), instead of naming only one of them. A single die still says
+  "NATURAL 20!" / "Natural 1".
+
 - Crash record fixes: a cache error (no CPU to blame) made the record itself fail inside the
   panic handler, so the addresses of the real crash were lost. Now the addresses come first, the
   core is checked, and for a cache error the error type (illegal access status), the MMU fault
