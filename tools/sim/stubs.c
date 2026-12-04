@@ -278,7 +278,7 @@ uint32_t board_gps_last_len(void) { return 0; }
 /* ---- diag ---- */
 void diag_screen(const char *n) { (void)n; }
 void diag_phase(const char *p) { (void)p; }
-void diag_last(char *b, size_t n) { snprintf(b, n, "dice timers | lvgl LoadProhibited 42012345 42023456"); }
+void diag_last(char *b, size_t n) { snprintf(b, n, "Crash timer | timer_set LoadProhibited 4200a1b2 4200c3d4 40383228 4201e5f6 42011122 | c1/1 x28 pc 40383228 va 00000000 | other 4037a1b2 4037c3d4 4200e5f6 | ilg 1"); }
 const char *diag_last_screen(void) { return "dice"; }
 bool diag_last_hang(void) { return false; }
 

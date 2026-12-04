@@ -5,6 +5,9 @@ number of the published release (`0.1.<build>`).
 
 ## Next
 
+- Info › Last restart: the QR code is now a link to a page of the web installer
+  (`crash.html`) that shows the record as text with Copy and Share buttons. The plain record,
+  full of digits, made the iPhone camera offer a phone call.
 - New **Morse** app, ported from the old Gadget with touch instead of the BOOT key: a Koch
   listening course (tap the answer), a sending course and a free key where the whole screen is
   the key, a text played in Morse, the table, speed / Farnsworth / tone settings.

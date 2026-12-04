@@ -504,6 +504,11 @@ int main(int argc, char **argv)
     run(300);
     for (int i = 0; i < 12; i++) ev(EV_DIAL_CW, 400, 200);
     shot("60_info_restart");
+    ev(EV_TAP, SCR_C, SCR_C);
+    run(300);
+    shot("76_info_restart_qr");
+    ev(EV_TAP, SCR_C, SCR_C);
+    run(300);
     ev(EV_BOOT_CLICK, 0, 0);
 
     // battery under the power-off threshold: the 30 s warning

@@ -4,6 +4,8 @@
 #include <stdbool.h>
 
 #define OTA_REPO "raxp122/ESP32-S3-1.75inch-Amoled-GPS-Gadget"
+// the web installer (GitHub Pages); crash.html shows a restart record passed in the URL fragment
+#define CRASH_PAGE_URL "https://raxp122.github.io/ESP32-S3-1.75inch-Amoled-GPS-Gadget/crash.html"
 
 typedef enum {
     OTA_IDLE,

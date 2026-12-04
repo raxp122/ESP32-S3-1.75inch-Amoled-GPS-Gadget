@@ -8,6 +8,7 @@
 #include "esp_system.h"
 #include "diag.h"
 #include <string.h>
+#include <ctype.h>
 #include "sd.h"
 #include "settings.h"
 #include "wifi_mgr.h"
@@ -77,20 +78,32 @@ static void v_restart(char *b, int n)
 // the record of the last restart as a QR code, to send it (decoded with the release's amulet.elf)
 static void q_enter(lv_obj_t *root, void *arg)
 {
-    static char t[512];
-    char d[300], why[96];
+    // a link to a page of the web installer that shows the record as copyable text (a bare record full of
+    // digits makes the iPhone camera offer a phone call). The record is in the fragment, which the browser
+    // never sends to the server.
+    static char t[1024];
+    char raw[512], d[300], why[96];
     diag_last(d, sizeof(d));
     v_restart(why, sizeof(why));
-    snprintf(t, sizeof(t), "AmuletOS %s restart %d\n%s\n%s", ota_current(), (int)esp_reset_reason(), why, d[0] ? d : "-");
+    snprintf(raw, sizeof(raw), "AmuletOS %s restart %d\n%s\n%s", ota_current(), (int)esp_reset_reason(), why, d[0] ? d : "-");
+    int n = snprintf(t, sizeof(t), "%s", CRASH_PAGE_URL "#");
+    for (const char *c = raw; *c && n < (int)sizeof(t) - 4; c++) {
+        unsigned char ch = (unsigned char)*c;
+        if (ch == ' ') t[n++] = '+';
+        else if (ch == '\n') t[n++] = '!';
+        else if (isalnum(ch) || strchr("-._~:/,;=()*@", ch)) t[n++] = ch;
+        else n += snprintf(t + n, 4, "%%%02X", ch);
+    }
+    t[n] = 0;
     lv_obj_t *box = lv_obj_create(root);
     lv_obj_remove_style_all(box);
-    lv_obj_set_size(box, 300, 300);
+    lv_obj_set_size(box, 320, 320);
     lv_obj_set_style_bg_color(box, lv_color_white(), 0);
     lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(box, 24, 0);
     lv_obj_center(box);
     lv_obj_t *qr = lv_qrcode_create(box);
-    lv_qrcode_set_size(qr, 270);
+    lv_qrcode_set_size(qr, 296);
     lv_qrcode_set_dark_color(qr, lv_color_black());
     lv_qrcode_set_light_color(qr, lv_color_white());
     lv_obj_center(qr);

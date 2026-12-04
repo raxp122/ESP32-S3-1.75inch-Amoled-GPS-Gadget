@@ -136,8 +136,10 @@ any app, Settings by default (Settings › Screen › Shortcut at the bottom).
   zone, system.
 - **Info**: battery, power, microSD, network, firmware, memory, last restart. The last restart
   says why (power on, switched off by battery / button / menu, crash, hang, voltage drop) and,
-  after a crash or a hang, which screen was open; a tap shows it as a QR code with the crash
-  addresses, decoded with the `amulet.elf` of the release:
+  after a crash or a hang, which screen was open; a tap shows it as a QR code: a link to
+  `crash.html` on the web installer site, which shows the record as text with Copy and Share
+  buttons (the record travels in the `#` part of the link, never sent to a server). The crash
+  addresses are decoded with the `amulet.elf` of the release:
   `xtensa-esp32s3-elf-addr2line -pfiaCe amulet.elf <addresses>`. A stuck interface (no LVGL
   loop for 45 s) restarts the pendant instead of leaving it frozen.
 - **Calendar**: three concentric rings, see below.

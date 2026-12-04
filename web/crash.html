@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AmuletOS restart record</title>
+<style>
+  :root { color-scheme: light dark; --bg: #f6f6f4; --fg: #1d1d1b; --card: #fff; --line: #ddd; --acc: #2f6fd6; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #121212; --fg: #eee; --card: #1e1e1e; --line: #333; --acc: #6aa0ff; } }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.45 system-ui, -apple-system, sans-serif; }
+  main { max-width: 640px; margin: 0 auto; padding: 24px 16px; }
+  h1 { font-size: 1.3rem; margin: 0 0 4px; }
+  p { margin: 0 0 16px; opacity: .8; }
+  pre { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px;
+        white-space: pre-wrap; word-break: break-all; font: 14px/1.4 ui-monospace, Menlo, monospace;
+        -webkit-user-select: all; user-select: all; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; }
+  button { flex: 1 1 140px; padding: 14px; border: 0; border-radius: 12px; background: var(--acc); color: #fff;
+           font: inherit; font-weight: 600; }
+  button.alt { background: var(--card); color: var(--fg); border: 1px solid var(--line); }
+  #msg { min-height: 1.4em; margin-top: 10px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>AmuletOS restart record</h1>
+  <p>Copy this text and send it to the developer. It never left your phone: it is only in the link.</p>
+  <pre id="rec">-</pre>
+  <div class="row">
+    <button id="copy">Copy</button>
+    <button id="share" class="alt" hidden>Share / Notes</button>
+  </div>
+  <div id="msg"></div>
+</main>
+<script>
+  // the pendant encodes the record in the fragment: '+' = space, '!' = new line, the rest percent-encoded
+  var raw = location.hash.slice(1), text = '';
+  try { text = decodeURIComponent(raw.replace(/\+/g, ' ').replace(/!/g, '\n')); } catch (e) { text = raw; }
+  var rec = document.getElementById('rec'), msg = document.getElementById('msg');
+  rec.textContent = text || 'No record in this link.';
+  function done(t) { msg.textContent = t; }
+  document.getElementById('copy').onclick = function () {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { done('Copied.'); }, fallback);
+    } else fallback();
+  };
+  function fallback() {
+    var r = document.createRange(); r.selectNodeContents(rec);
+    var s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+    try { document.execCommand('copy'); done('Copied.'); } catch (e) { done('Text selected: copy it from the menu.'); }
+  }
+  if (navigator.share) {
+    var b = document.getElementById('share');
+    b.hidden = false;
+    b.onclick = function () { navigator.share({ title: 'AmuletOS restart', text: text }).catch(function () {}); };
+  }
+</script>
+</body>
+</html>
