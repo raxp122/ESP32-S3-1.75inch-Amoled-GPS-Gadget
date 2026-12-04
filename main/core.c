@@ -933,3 +933,349 @@ date_t date_next_holiday_it(date_t d)
     }
     return d;
 }
+
+/* ---------------- timers ---------------- */
+
+uint32_t pomo_phase_s(const pomo_cfg_t *pc, int phase)
+{
+    int m = phase == POMO_SHORT ? pc->short_min : phase == POMO_LONG ? pc->long_min : pc->work_min;
+    return (uint32_t)(m < 1 ? 1 : m) * 60;
+}
+
+int tmr_new(tmr_t *t, int n, uint32_t secs, int kind, const pomo_cfg_t *pc, int64_t now)
+{
+    for (int i = 0; i < n; i++) {
+        if (t[i].state != TMR_FREE) continue;
+        memset(&t[i], 0, sizeof(t[i]));
+        t[i].kind = (uint8_t)kind;
+        t[i].total_s = secs > TMR_MAX_S ? TMR_MAX_S : secs;
+        tmr_start(&t[i], pc, now);
+        return i;
+    }
+    return -1;
+}
+
+int64_t tmr_left_ms(const tmr_t *t, int64_t now)
+{
+    switch (t->state) {
+    case TMR_RUNNING: return t->end_ms > now ? t->end_ms - now : 0;
+    case TMR_PAUSED: return t->left_ms;
+    case TMR_IDLE: return (int64_t)t->total_s * 1000;
+    default: return 0;
+    }
+}
+
+int tmr_progress(const tmr_t *t, int64_t now)
+{
+    if (t->state == TMR_RINGING) return 1000;
+    int64_t total = (int64_t)t->total_s * 1000;
+    if (total <= 0) return 0;
+    int64_t left = tmr_left_ms(t, now);
+    if (left > total) return 0;   // time added on top: the ring starts over
+    return (int)((total - left) * 1000 / total);
+}
+
+void tmr_start(tmr_t *t, const pomo_cfg_t *pc, int64_t now)
+{
+    if (t->kind == TMR_POMO && t->state == TMR_IDLE) {
+        t->phase = POMO_WORK;   // an idle pomodoro starts from the first session
+        t->round = 0;
+    }
+    if (t->kind == TMR_POMO && pc) t->total_s = pomo_phase_s(pc, t->phase);
+    t->state = TMR_RUNNING;
+    t->end_ms = now + (int64_t)t->total_s * 1000;
+    t->left_ms = 0;
+}
+
+void tmr_pause(tmr_t *t, int64_t now)
+{
+    if (t->state != TMR_RUNNING) return;
+    t->left_ms = (uint32_t)tmr_left_ms(t, now);
+    t->state = TMR_PAUSED;
+}
+
+void tmr_resume(tmr_t *t, int64_t now)
+{
+    if (t->state != TMR_PAUSED) return;
+    t->end_ms = now + t->left_ms;
+    t->state = TMR_RUNNING;
+}
+
+void tmr_add(tmr_t *t, int secs, int64_t now)
+{
+    int64_t ms = (int64_t)secs * 1000;
+    switch (t->state) {
+    case TMR_RUNNING:
+        if (t->end_ms - now + ms <= (int64_t)TMR_MAX_S * 1000) t->end_ms += ms;
+        break;
+    case TMR_PAUSED:
+        if (t->left_ms + ms <= (int64_t)TMR_MAX_S * 1000) t->left_ms += (uint32_t)ms;
+        break;
+    case TMR_RINGING:   // snooze: the same timer again for a little while
+        t->state = TMR_RUNNING;
+        t->end_ms = now + ms;
+        break;
+    default: break;
+    }
+}
+
+int tmr_expire(tmr_t *t, int n, int64_t now)
+{
+    int k = 0;
+    for (int i = 0; i < n; i++)
+        if (t[i].state == TMR_RUNNING && now >= t[i].end_ms) {
+            t[i].state = TMR_RINGING;
+            k++;
+        }
+    return k;
+}
+
+void tmr_stop(tmr_t *t)
+{
+    if (!t->saved) { memset(t, 0, sizeof(*t)); return; }
+    t->state = TMR_IDLE;
+    t->left_ms = 0;
+    if (t->kind == TMR_POMO) { t->phase = POMO_WORK; t->round = 0; }
+}
+
+void tmr_next(tmr_t *t, const pomo_cfg_t *pc, int64_t now)
+{
+    if (t->kind != TMR_POMO) { tmr_stop(t); return; }
+    if (t->phase == POMO_WORK) {
+        t->round++;
+        int r = pc->rounds ? pc->rounds : 4;
+        t->phase = t->round % r == 0 ? POMO_LONG : POMO_SHORT;
+    } else {
+        t->phase = POMO_WORK;
+    }
+    t->state = TMR_RUNNING;   // not idle: tmr_start keeps the phase
+    tmr_start(t, pc, now);
+}
+
+static int tmr_rank(const tmr_t *t)
+{
+    switch (t->state) {
+    case TMR_RINGING: return 0;
+    case TMR_RUNNING: case TMR_PAUSED: return 1;
+    case TMR_IDLE: return 2;
+    default: return 3;
+    }
+}
+
+int tmr_order(const tmr_t *t, int n, int64_t now, int *out)
+{
+    int k = 0;
+    for (int i = 0; i < n; i++) if (t[i].state != TMR_FREE) out[k++] = i;
+    for (int i = 1; i < k; i++) {   // insertion sort: stable, a few items
+        int v = out[i], j = i - 1;
+        while (j >= 0) {
+            const tmr_t *a = &t[out[j]], *b = &t[v];
+            int ra = tmr_rank(a), rb = tmr_rank(b);
+            bool after = ra > rb || (ra == rb && ra == 1 && tmr_left_ms(a, now) > tmr_left_ms(b, now));
+            if (!after) break;
+            out[j + 1] = out[j];
+            j--;
+        }
+        out[j + 1] = v;
+    }
+    return k;
+}
+
+int tmr_soonest(const tmr_t *t, int n, int64_t now)
+{
+    int best = -1;
+    for (int i = 0; i < n; i++)
+        if (t[i].state == TMR_RUNNING && (best < 0 || t[i].end_ms < t[best].end_ms)) best = i;
+    (void)now;
+    return best;
+}
+
+int tmr_first(const tmr_t *t, int n, int state)
+{
+    for (int i = 0; i < n; i++) if (t[i].state == state) return i;
+    return -1;
+}
+
+int tmr_count(const tmr_t *t, int n, int state)
+{
+    int k = 0;
+    for (int i = 0; i < n; i++)
+        if (state < 0 ? t[i].state != TMR_FREE : t[i].state == state) k++;
+    return k;
+}
+
+static uint32_t dial_step(uint32_t s)
+{
+    return s < 60 ? 10 : s < 300 ? 30 : s < 1200 ? 60 : s < 7200 ? 300 : 900;
+}
+
+uint32_t tmr_dial(uint32_t secs, int dir)
+{
+    if (dir > 0) {
+        uint32_t st = dial_step(secs);
+        secs = (secs / st + 1) * st;
+        return secs > TMR_MAX_S ? TMR_MAX_S : secs;
+    }
+    if (dir < 0 && secs > 0) {
+        uint32_t st = dial_step(secs - 1);
+        return (secs - 1) / st * st;
+    }
+    return secs;
+}
+
+void tmr_fmt(int64_t ms, char *buf, size_t n)
+{
+    if (ms < 0) ms = 0;
+    int64_t s = (ms + 999) / 1000;
+    int h = (int)(s / 3600), m = (int)(s / 60 % 60), sec = (int)(s % 60);
+    if (h) snprintf(buf, n, "%d:%02d:%02d", h, m, sec);
+    else snprintf(buf, n, "%d:%02d", m, sec);
+}
+
+void tmr_fmt_dur(uint32_t s, char *buf, size_t n)
+{
+    unsigned h = s / 3600, m = s / 60 % 60, sec = s % 60;
+    if (h && m) snprintf(buf, n, "%u h %u min", h, m);
+    else if (h) snprintf(buf, n, "%u h", h);
+    else if (m && sec) snprintf(buf, n, "%u min %u s", m, sec);
+    else if (m) snprintf(buf, n, "%u min", m);
+    else snprintf(buf, n, "%u s", sec);
+}
+
+/* ---------------- sound ---------------- */
+
+// pitches (Hz)
+#define C6 1047
+#define D6 1175
+#define E6 1319
+#define F6 1397
+#define G6 1568
+#define A6 1760
+#define B6 1976
+#define C7 2093
+#define E7 2637
+#define G5 784
+#define A5 880
+#define E5 659
+
+static const note_t rt_chime[] = {   // a bright arpeggio, like a small bell
+    {C6, 0, 150, 80, WAVE_BELL}, {E6, 0, 150, 80, WAVE_BELL}, {G6, 0, 150, 85, WAVE_BELL},
+    {C7, 0, 700, 100, WAVE_BELL}, {0, 0, 700, 0, 0},
+};
+static const note_t rt_musicbox[] = {   // a short tune from a music box
+    {G6, 0, 220, 85, WAVE_BELL}, {E6, 0, 220, 80, WAVE_BELL}, {C6, 0, 220, 80, WAVE_BELL},
+    {E6, 0, 220, 80, WAVE_BELL}, {G6, 0, 220, 85, WAVE_BELL}, {C7, 0, 440, 100, WAVE_BELL},
+    {A6, 0, 220, 85, WAVE_BELL}, {G6, 0, 660, 90, WAVE_BELL}, {0, 0, 600, 0, 0},
+};
+static const note_t rt_beep[] = {   // the classic kitchen timer: four beeps
+    {2000, 0, 110, 85, WAVE_BEEP}, {0, 0, 90, 0, 0}, {2000, 0, 110, 85, WAVE_BEEP}, {0, 0, 90, 0, 0},
+    {2000, 0, 110, 85, WAVE_BEEP}, {0, 0, 90, 0, 0}, {2000, 0, 110, 85, WAVE_BEEP}, {0, 0, 700, 0, 0},
+};
+static const note_t rt_birds[] = {   // chirps that slide up
+    {2300, 3600, 70, 75, WAVE_SOFT}, {0, 0, 50, 0, 0}, {2500, 3900, 70, 80, WAVE_SOFT}, {0, 0, 50, 0, 0},
+    {2600, 4100, 90, 85, WAVE_SOFT}, {0, 0, 350, 0, 0}, {3200, 2400, 120, 70, WAVE_SOFT}, {0, 0, 60, 0, 0},
+    {2300, 3600, 70, 75, WAVE_SOFT}, {0, 0, 700, 0, 0},
+};
+static const note_t rt_zen[] = {   // slow, deep strokes: for the end of a pomodoro
+    {A5, 0, 1600, 100, WAVE_BELL}, {E6, 0, 1600, 80, WAVE_BELL}, {0, 0, 600, 0, 0},
+};
+static const note_t rt_rise[] = {   // gets more insistent
+    {E5, 0, 120, 60, WAVE_SOFT}, {G5, 0, 120, 65, WAVE_SOFT}, {C6, 0, 120, 70, WAVE_SOFT},
+    {E6, 0, 120, 80, WAVE_SOFT}, {G6, 0, 120, 90, WAVE_SOFT}, {C7, 0, 120, 95, WAVE_SOFT},
+    {E7, 0, 300, 100, WAVE_BELL}, {0, 0, 500, 0, 0},
+};
+
+static const struct { const note_t *n; int count; } tones[] = {
+    {rt_chime, sizeof(rt_chime) / sizeof(note_t)},
+    {rt_musicbox, sizeof(rt_musicbox) / sizeof(note_t)},
+    {rt_beep, sizeof(rt_beep) / sizeof(note_t)},
+    {rt_birds, sizeof(rt_birds) / sizeof(note_t)},
+    {rt_zen, sizeof(rt_zen) / sizeof(note_t)},
+    {rt_rise, sizeof(rt_rise) / sizeof(note_t)},
+};
+#define N_TONES ((int)(sizeof(tones) / sizeof(tones[0])))
+
+int ringtone_count(void) { return N_TONES; }
+
+const note_t *ringtone(int i, int *count)
+{
+    if (i < 0 || i >= N_TONES) i = 0;
+    *count = tones[i].count;
+    return tones[i].n;
+}
+
+uint32_t ringtone_ms(int i)
+{
+    int c;
+    const note_t *n = ringtone(i, &c);
+    uint32_t ms = 0;
+    for (int k = 0; k < c; k++) ms += n[k].ms;
+    return ms;
+}
+
+static void note_begin(synth_t *s)
+{
+    s->pos = 0;
+    s->len = s->idx < s->count ? (uint32_t)s->notes[s->idx].ms * (uint32_t)s->rate / 1000 : 0;
+    s->ph = s->ph2 = s->ph3 = 0;
+    s->env = 0;
+}
+
+void synth_start(synth_t *s, const note_t *notes, int count, int rate)
+{
+    memset(s, 0, sizeof(*s));
+    s->notes = notes;
+    s->count = count;
+    s->rate = rate;
+    note_begin(s);
+}
+
+static float sine1(float ph) { return sinf(ph * 6.2831853f); }
+
+int synth_fill(synth_t *s, int16_t *out, int frames, int amp)
+{
+    int k = 0;
+    while (k < frames && s->idx < s->count) {
+        const note_t *n = &s->notes[s->idx];
+        if (s->pos >= s->len) { s->idx++; note_begin(s); continue; }
+        float v = 0;
+        if (n->hz) {
+            float t = (float)s->pos / s->len;
+            float hz = n->hz2 ? n->hz + (n->hz2 - n->hz) * t : n->hz;
+            float sec = (float)s->pos / s->rate;
+            float rel = (float)(s->len - s->pos) / s->rate;   // seconds to the end of the note
+            float env;
+            if (n->wave == WAVE_BELL) {   // a strike: quick attack, a long ring that fades
+                float tau = n->ms / 1000.0f / 3.2f;
+                env = (sec < 0.004f ? sec / 0.004f : expf(-(sec - 0.004f) / tau));
+                v = sine1(s->ph) * 0.62f + sine1(s->ph2) * 0.25f * expf(-sec / (tau * 0.4f)) + sine1(s->ph3) * 0.13f * expf(-sec / (tau * 0.25f));
+                s->ph2 += hz * 2.0f / s->rate;
+                s->ph3 += hz * 3.01f / s->rate;
+            } else if (n->wave == WAVE_BEEP) {   // a rounded square: odd harmonics
+                env = sec < 0.006f ? sec / 0.006f : 1;
+                v = sine1(s->ph) * 0.7f + sine1(s->ph3) * 0.22f;
+                s->ph3 += hz * 3.0f / s->rate;
+            } else {
+                env = sec < 0.01f ? sec / 0.01f : 1;
+                v = sine1(s->ph);
+            }
+            if (rel < 0.006f) env *= rel / 0.006f;   // no click at the end
+            s->ph += hz / s->rate;
+            if (s->ph >= 1) s->ph -= 1;
+            if (s->ph2 >= 1) s->ph2 -= (float)(int)s->ph2;
+            if (s->ph3 >= 1) s->ph3 -= (float)(int)s->ph3;
+            v *= env * n->vol / 100.0f;
+        }
+        int x = (int)(v * amp);
+        out[k++] = (int16_t)(x > 32767 ? 32767 : x < -32768 ? -32768 : x);
+        s->pos++;
+    }
+    return k;
+}
+
+int sound_amp(int level)
+{
+    if (level <= 0) return 0;
+    if (level > 10) level = 10;
+    return 300 + level * level * 140;   // 10: 14300
+}

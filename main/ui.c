@@ -5,6 +5,7 @@
 #include "gps.h"
 #include "packs.h"
 #include "trail.h"
+#include "timers.h"
 #include "ota.h"
 #include "power.h"
 #include "settings.h"
@@ -229,10 +230,17 @@ static void status_update(void)
     bool show = s && !(s->flags & SCR_NO_STATUS);
     if (!show) { lv_obj_add_flag(status_lbl, LV_OBJ_FLAG_HIDDEN); return; }
     lv_obj_remove_flag(status_lbl, LV_OBJ_FLAG_HIDDEN);
-    char t[16], b[48];
+    char t[16], b[72];
     ui_time_str(t, sizeof(t));
     int p = power_battery_percent();
-    const char *walk = trail_recording() ? IC_WALK "  " : "";   // a trail being recorded
+    char walk[32] = "";
+    if (trail_recording()) strlcpy(walk, IC_WALK "  ", sizeof(walk));   // a trail being recorded
+    int k = tmr_soonest(g_tmr, TMR_MAX, timers_now());   // the timer ending first
+    if (k >= 0 && s != &scr_timer) {
+        char r[16];
+        tmr_fmt(tmr_left_ms(&g_tmr[k], timers_now()), r, sizeof(r));
+        snprintf(walk + strlen(walk), sizeof(walk) - strlen(walk), IC_HOURGLASS " %s   ", r);
+    }
     if (power_charging()) snprintf(b, sizeof(b), "%s%s  " IC_BOLT, walk, t);
     else if (p >= 0 && p <= 15) snprintf(b, sizeof(b), "%s%s  " IC_BAT_0, walk, t);
     else snprintf(b, sizeof(b), "%s%s", walk, t);
@@ -412,8 +420,9 @@ static void on_event(ev_t e, int x, int y)
     }
     if (e == EV_TOUCH_DOWN) { swallow = false; return; }
     if (swallow && is_touch_ev(e)) return;
-    if (e == EV_PWR_CLICK) { ui_screen_off(true); return; }
     const screen_t *s = ui_current();
+    if (e == EV_PWR_CLICK && s == &scr_timer_ring) { timers_quiet(); return; }   // not off while it rings
+    if (e == EV_PWR_CLICK) { ui_screen_off(true); return; }
     if (e == EV_PULL_DOWN && !(s->flags & SCR_NO_PULL)) { ui_push(&scr_quick, NULL); return; }
     if (s->event && s->event(e, x, y)) return;
     if (e == EV_SWIPE_RIGHT || e == EV_BOOT_CLICK) { ui_pop(); return; }
@@ -471,6 +480,8 @@ static void tick_cb(lv_timer_t *t)
         lv_obj_add_flag(toast_box, LV_OBJ_FLAG_HIDDEN);
     }
     const screen_t *s = ui_current();
+    timer_poll();
+    s = ui_current();
     if (s && s->tick) s->tick();
     status_update();
     // menus: off after the idle time (pendant mode has its own rules)

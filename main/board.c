@@ -13,7 +13,7 @@
 static const char *TAG = "board";
 
 static i2c_master_bus_handle_t bus;
-static i2c_master_dev_handle_t dev_tca, dev_rtc, dev_imu, dev_touch, dev_axp, dev_gps_w, dev_gps_r, dev_gps_d;
+static i2c_master_dev_handle_t dev_tca, dev_rtc, dev_imu, dev_touch, dev_axp, dev_gps_w, dev_gps_r, dev_gps_d, dev_codec;
 static bool imu_ok;
 
 // The bus is shared; the GPS needs it to itself for a whole exchange (command, ~100 ms, answer):
@@ -164,6 +164,7 @@ void board_init(void)
     dev_rtc = add_dev(ADDR_RTC);
     dev_imu = add_dev(ADDR_IMU);
     dev_touch = add_dev(ADDR_TOUCH);
+    dev_codec = add_dev(ADDR_CODEC);
     // -G: the LC76G answers on two addresses (commands / data), at 100 kHz like Waveshare's example
     // it holds the clock low while it prepares an answer (clock stretching) for longer than the
     // driver's default 2 ms: up to ~100 ms allowed, like the old driver's maximum
@@ -186,6 +187,14 @@ void board_init(void)
 }
 
 i2c_master_dev_handle_t board_touch_dev(void) { return dev_touch; }
+
+bool board_codec_write(uint8_t reg, uint8_t val) { return reg_write(dev_codec, reg, val) == ESP_OK; }
+
+int board_codec_read(uint8_t reg)
+{
+    uint8_t v;
+    return reg_read(dev_codec, reg, &v, 1) == ESP_OK ? v : -1;
+}
 
 bool board_touch_recover(void)
 {

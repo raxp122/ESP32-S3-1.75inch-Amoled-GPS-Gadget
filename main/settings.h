@@ -63,13 +63,20 @@ typedef struct {
     // 0.1.4x. tarot_reversed above read 0 from the padding byte of older blobs: replaced by a
     // field whose 0 is the default. A new field is best one whose default is 0.
     uint8_t  tarot_no_reversed; // reversed tarot cards switched off
+    // sound and timers (0 = the default for all of them)
+    uint8_t  sound_quiet;       // volume steps under the top: 0 loudest .. 10 silent
+    uint8_t  sound_tone;        // ringtone (core.c)
+    uint8_t  ring_len;          // how long a timer rings: index in timers.c (0 = 1 min)
+    uint8_t  pomo_work;         // pomodoro minutes: work (0 = 25)
+    uint8_t  pomo_short;        //                   short break (0 = 5)
+    uint8_t  pomo_long;         //                   long break, every 4 sessions (0 = 15)
 } settings_t;
 
 extern settings_t g_set;
 
 // the bytes really used (no padding at the end): what is saved, so that a field added later
 // never reads an old padding byte. Keep it on the last field.
-#define SETTINGS_LEN (offsetof(settings_t, tarot_no_reversed) + sizeof(uint8_t))
+#define SETTINGS_LEN (offsetof(settings_t, pomo_long) + sizeof(uint8_t))
 
 void settings_load(void);
 // other data kept in the NVS next to the settings (a blob of exactly len bytes; len 0 erases)

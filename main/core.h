@@ -263,3 +263,86 @@ int      dstat_luck(const dice_stats_t *s);
 // chi-square test of the faces: the probability that a fair die gives faces this uneven;
 // -1 when there are too few rolls to tell (fewer than 5 per face)
 double   dstat_fair_p(const dice_stats_t *s, int sides);
+
+/* ---- timers ----
+ * Countdown timers on the monotonic clock (milliseconds since boot, it keeps going in light
+ * sleep). A timer with a name is "saved": it stays in the list (idle) after it rang and can be
+ * started again; one without a name goes away once dismissed. A pomodoro moves through work
+ * and breaks: dismissing the ring of one phase starts the next. */
+#define TMR_MAX     10
+#define TMR_NAME    24
+#define TMR_MAX_S   (24 * 3600)
+enum { TMR_FREE = 0, TMR_IDLE, TMR_RUNNING, TMR_PAUSED, TMR_RINGING };
+enum { TMR_PLAIN = 0, TMR_POMO };
+enum { POMO_WORK = 0, POMO_SHORT, POMO_LONG };
+
+typedef struct {
+    uint8_t  state;          // TMR_*
+    uint8_t  kind;           // TMR_PLAIN / TMR_POMO
+    uint8_t  saved;          // has a name, kept in the NVS
+    uint8_t  phase;          // pomodoro: POMO_*
+    uint8_t  round;          // pomodoro: work sessions finished
+    uint32_t total_s;        // the duration set (pomodoro: of the current phase)
+    int64_t  end_ms;         // RUNNING: when it ends; RINGING: when it ended
+    uint32_t left_ms;        // PAUSED: what is left
+    char     name[TMR_NAME];
+} tmr_t;
+
+typedef struct { uint16_t work_min, short_min, long_min; uint8_t rounds; } pomo_cfg_t;
+
+// a new running timer in a free slot: its index, -1 when the list is full
+int      tmr_new(tmr_t *t, int n, uint32_t secs, int kind, const pomo_cfg_t *pc, int64_t now);
+int64_t  tmr_left_ms(const tmr_t *t, int64_t now);
+// how far it has gone, 0..1000 (for a ring)
+int      tmr_progress(const tmr_t *t, int64_t now);
+void     tmr_start(tmr_t *t, const pomo_cfg_t *pc, int64_t now);   // idle (or anything): from the top
+void     tmr_pause(tmr_t *t, int64_t now);
+void     tmr_resume(tmr_t *t, int64_t now);
+// more time: running / paused get it on top, a ringing one starts again with it (snooze)
+void     tmr_add(tmr_t *t, int secs, int64_t now);
+// running timers past their end start ringing: how many did now
+int      tmr_expire(tmr_t *t, int n, int64_t now);
+// off: a saved timer goes back to idle (full time), any other one is freed
+void     tmr_stop(tmr_t *t);
+// a pomodoro's next phase starts (after work a break, the long one every `rounds` sessions)
+void     tmr_next(tmr_t *t, const pomo_cfg_t *pc, int64_t now);
+uint32_t pomo_phase_s(const pomo_cfg_t *pc, int phase);
+// the list as shown: ringing first, then running / paused by time left, then the idle ones
+int      tmr_order(const tmr_t *t, int n, int64_t now, int *out);
+int      tmr_soonest(const tmr_t *t, int n, int64_t now);   // the running one ending first, -1
+int      tmr_first(const tmr_t *t, int n, int state);       // the first in that state, -1
+int      tmr_count(const tmr_t *t, int n, int state);       // -1: every used slot
+// the bezel: coarser steps for longer times (10 s under a minute ... 15 min over two hours)
+uint32_t tmr_dial(uint32_t secs, int dir);
+// "4:05", "1:02:03" (seconds rounded up, so it never shows 0:00 while running)
+void     tmr_fmt(int64_t ms, char *buf, size_t n);
+// "45 s", "25 min", "1 h 30 min"
+void     tmr_fmt_dur(uint32_t secs, char *buf, size_t n);
+
+/* ---- sound: a small synthesiser for the ringtones (mono, 16-bit) ---- */
+enum { WAVE_BELL = 0, WAVE_SOFT, WAVE_BEEP };
+typedef struct {
+    uint16_t hz;             // 0 = a rest
+    uint16_t hz2;            // the pitch it slides to (0 = steady)
+    uint16_t ms;
+    uint8_t  vol;            // 0..100
+    uint8_t  wave;           // WAVE_*
+} note_t;
+
+typedef struct {
+    const note_t *notes;
+    int      count, idx;
+    uint32_t pos, len;       // samples into the note, its length
+    float    ph, ph2, ph3;   // phases of the partials (0..1)
+    float    env;
+    int      rate;
+} synth_t;
+
+int      ringtone_count(void);
+const note_t *ringtone(int i, int *count);
+uint32_t ringtone_ms(int i);                  // one pass of the melody
+void     synth_start(synth_t *s, const note_t *notes, int count, int rate);
+// fills out[] with up to `frames` samples at peak amplitude `amp`: how many (fewer at the end)
+int      synth_fill(synth_t *s, int16_t *out, int frames, int amp);
+// the volume steps 0..10 as an amplitude (perceived loudness grows by the square)
+int      sound_amp(int level);

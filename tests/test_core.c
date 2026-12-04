@@ -3,6 +3,7 @@
 #include "core.h"
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 
 static int fails, checks;
 #define CHECK(c) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
@@ -616,8 +617,117 @@ static void test_dstat(void)
     CHECK(dstat_fair_p(&st, 20) > 0.99);
 }
 
+static void test_timers(void)
+{
+    tmr_t t[3];
+    memset(t, 0, sizeof(t));
+    pomo_cfg_t pc = {25, 5, 15, 4};
+    char b[32];
+    // the bezel: fine under a minute, coarse over two hours, never below 0 or past 24 h
+    CHECK(tmr_dial(0, 1) == 10 && tmr_dial(50, 1) == 60 && tmr_dial(60, 1) == 90);
+    CHECK(tmr_dial(300, 1) == 360 && tmr_dial(1200, 1) == 1500 && tmr_dial(7200, 1) == 8100);
+    CHECK(tmr_dial(60, -1) == 50 && tmr_dial(300, -1) == 270 && tmr_dial(0, -1) == 0 && tmr_dial(10, -1) == 0);
+    CHECK(tmr_dial(TMR_MAX_S, 1) == TMR_MAX_S);
+    CHECK(tmr_dial(37, 1) == 40 && tmr_dial(37, -1) == 30);   // off the grid: back on it
+    uint32_t s = 0;
+    for (int i = 0; i < 200; i++) s = tmr_dial(s, 1);
+    for (int i = 0; i < 200; i++) s = tmr_dial(s, -1);
+    CHECK(s == 0);
+    // formatting: seconds rounded up
+    tmr_fmt(0, b, sizeof(b)); CHECK(!strcmp(b, "0:00"));
+    tmr_fmt(1, b, sizeof(b)); CHECK(!strcmp(b, "0:01"));
+    tmr_fmt(65000, b, sizeof(b)); CHECK(!strcmp(b, "1:05"));
+    tmr_fmt(3723000, b, sizeof(b)); CHECK(!strcmp(b, "1:02:03"));
+    tmr_fmt_dur(45, b, sizeof(b)); CHECK(!strcmp(b, "45 s"));
+    tmr_fmt_dur(1500, b, sizeof(b)); CHECK(!strcmp(b, "25 min"));
+    tmr_fmt_dur(90, b, sizeof(b)); CHECK(!strcmp(b, "1 min 30 s"));
+    tmr_fmt_dur(5400, b, sizeof(b)); CHECK(!strcmp(b, "1 h 30 min"));
+    tmr_fmt_dur(7200, b, sizeof(b)); CHECK(!strcmp(b, "2 h"));
+    // run, pause, resume, ring
+    int a = tmr_new(t, 3, 60, TMR_PLAIN, &pc, 1000);
+    CHECK(a == 0 && t[0].state == TMR_RUNNING && tmr_left_ms(&t[0], 1000) == 60000);
+    CHECK(tmr_progress(&t[0], 31000) == 500);
+    tmr_pause(&t[0], 11000);
+    CHECK(t[0].state == TMR_PAUSED && tmr_left_ms(&t[0], 99999) == 50000);
+    tmr_add(&t[0], 60, 0);
+    CHECK(tmr_left_ms(&t[0], 0) == 110000 && tmr_progress(&t[0], 0) == 0);
+    tmr_resume(&t[0], 20000);
+    CHECK(t[0].state == TMR_RUNNING && tmr_left_ms(&t[0], 20000) == 110000);
+    CHECK(tmr_expire(t, 3, 129999) == 0 && tmr_expire(t, 3, 130000) == 1 && t[0].state == TMR_RINGING);
+    CHECK(tmr_expire(t, 3, 140000) == 0);   // only once
+    tmr_add(&t[0], 60, 140000);   // snooze
+    CHECK(t[0].state == TMR_RUNNING && tmr_left_ms(&t[0], 140000) == 60000);
+    // a timer with no name goes away, a saved one stays (idle, full time) and starts again
+    tmr_stop(&t[0]);
+    CHECK(t[0].state == TMR_FREE);
+    a = tmr_new(t, 3, 300, TMR_PLAIN, &pc, 0);
+    t[a].saved = 1;
+    tmr_stop(&t[a]);
+    CHECK(t[a].state == TMR_IDLE && tmr_left_ms(&t[a], 0) == 300000);
+    tmr_start(&t[a], &pc, 5000);
+    CHECK(t[a].state == TMR_RUNNING && t[a].end_ms == 305000);
+    // a full list
+    CHECK(tmr_new(t, 3, 10, TMR_PLAIN, &pc, 0) == 1 && tmr_new(t, 3, 20, TMR_PLAIN, &pc, 0) == 2);
+    CHECK(tmr_new(t, 3, 30, TMR_PLAIN, &pc, 0) == -1 && tmr_count(t, 3, -1) == 3);
+    // the order: ringing, then by time left, then idle
+    tmr_stop(&t[0]);                       // saved: idle
+    tmr_expire(t, 3, 15000);               // the 10 s one rings
+    int o[3];
+    CHECK(tmr_order(t, 3, 15000, o) == 3 && o[0] == 1 && o[1] == 2 && o[2] == 0);
+    CHECK(tmr_soonest(t, 3, 15000) == 2 && tmr_first(t, 3, TMR_RINGING) == 1);
+    CHECK(tmr_count(t, 3, TMR_RUNNING) == 1);
+    // pomodoro: work, short break, ... the 4th break is the long one
+    memset(t, 0, sizeof(t));
+    a = tmr_new(t, 3, 0, TMR_POMO, &pc, 0);
+    CHECK(t[a].total_s == 25 * 60 && t[a].phase == POMO_WORK);
+    int64_t now = 0;
+    int longs = 0, shorts = 0;
+    for (int i = 0; i < 8; i++) {
+        now = t[a].end_ms;
+        tmr_expire(t, 3, now);
+        CHECK(t[a].state == TMR_RINGING);
+        tmr_next(&t[a], &pc, now);
+        if (t[a].phase == POMO_LONG) { longs++; CHECK(t[a].total_s == 15 * 60 && t[a].round == 4); }
+        if (t[a].phase == POMO_SHORT) { shorts++; CHECK(t[a].total_s == 5 * 60); }
+        if (t[a].phase == POMO_WORK) CHECK(t[a].total_s == 25 * 60);
+    }
+    CHECK(longs == 1 && shorts == 3);
+    t[a].saved = 1;
+    tmr_stop(&t[a]);   // a saved pomodoro starts again from the first session
+    CHECK(t[a].state == TMR_IDLE && t[a].round == 0 && t[a].phase == POMO_WORK);
+    tmr_start(&t[a], &pc, 0);
+    CHECK(t[a].total_s == 25 * 60);
+}
+
+static void test_sound(void)
+{
+    CHECK(ringtone_count() >= 4);
+    CHECK(sound_amp(0) == 0 && sound_amp(10) <= 16000 && sound_amp(5) < sound_amp(6) && sound_amp(11) == sound_amp(10));
+    for (int i = 0; i < ringtone_count(); i++) {
+        int c;
+        const note_t *n = ringtone(i, &c);
+        uint32_t ms = ringtone_ms(i);
+        CHECK(c > 0 && ms > 500 && ms < 6000);
+        synth_t s;
+        synth_start(&s, n, c, 16000);
+        static int16_t buf[16000 * 6];
+        int got = 0, k, peak = 0;
+        while ((k = synth_fill(&s, buf + got, 256, sound_amp(10))) > 0 && got < 16000 * 5) got += k;
+        CHECK(got == (int)(ms * 16));   // every note, exactly
+        for (int j = 0; j < got; j++) {
+            int v = abs(buf[j]);
+            if (v > peak) peak = v;
+        }
+        CHECK(peak > 3000 && peak <= sound_amp(10));
+        CHECK(buf[got - 1] == 0 && abs(buf[0]) < 200);   // starts and ends quietly (no click)
+        CHECK(synth_fill(&s, buf, 256, 1000) == 0);
+    }
+}
+
 int main(void)
 {
+    test_timers();
+    test_sound();
     test_trail();
     test_gps();
     test_pack();

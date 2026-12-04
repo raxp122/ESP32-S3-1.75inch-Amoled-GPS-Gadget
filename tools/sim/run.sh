@@ -18,8 +18,8 @@ if [ ! -f obj/liblvgl.a ]; then
     wait
     ar rcs obj/liblvgl.a obj/*.o
 fi
-APPS="dice home gallery upload clock info quick settings_app keyboard wifi ota_app calendar battery_off tarot trail_app"
-SRC="$M/ui.c $M/menu.c $M/i18n.c $M/core.c $M/power.c $M/trail.c $M/fonts/*.c"
+APPS="dice home gallery upload clock info quick settings_app keyboard wifi ota_app calendar battery_off tarot trail_app timer"
+SRC="$M/ui.c $M/menu.c $M/i18n.c $M/core.c $M/power.c $M/trail.c $M/timers.c $M/fonts/*.c"
 for a in $APPS; do SRC="$SRC $M/apps/$a.c"; done
 # the tarot pack, drawn once, with its JPEGs turned into raw RGB565 for the stubs
 if [ ! -f obj/packs/tarot/cards.txt ]; then

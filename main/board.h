@@ -22,6 +22,13 @@
 #define PIN_SD_CLK      2
 #define PIN_SD_CMD      1
 #define PIN_SD_D0       3
+// audio: ES8311 codec on I2S, the speaker amplifier enabled by PA (high = on)
+#define PIN_I2S_MCLK    42
+#define PIN_I2S_BCLK    9
+#define PIN_I2S_WS      45
+#define PIN_I2S_DOUT    8
+#define PIN_I2S_DIN     10
+#define PIN_SPK_PA      46
 
 #define LCD_W           466
 #define LCD_H           466
@@ -32,6 +39,7 @@
 #define ADDR_TCA9554    0x20
 #define ADDR_RTC        0x51
 #define ADDR_IMU        0x6B
+#define ADDR_CODEC      0x18   // ES8311 audio codec
 
 #define EXIO_PWR        4      // SYS_OUT: high while PWR is pressed
 #define EXIO_GPS_RST    7      // -G only: GPS reset (high = running)
@@ -40,7 +48,9 @@ typedef struct { float x, y, z; } vec3_t;
 
 void board_init(void);
 i2c_master_dev_handle_t board_touch_dev(void);
-bool board_touch_recover(void);        // resets bus and touch controller after I2C errors
+bool board_touch_recover(void);
+bool board_codec_write(uint8_t reg, uint8_t val);
+int  board_codec_read(uint8_t reg);      // -1 on error        // resets bus and touch controller after I2C errors
 
 void  board_power_off(void);           // AXP2101 cuts all rails (on USB the board may restart)
 float board_battery_volts(void);       // 0 when no battery
