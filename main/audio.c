@@ -4,6 +4,7 @@
 #include "board.h"
 #include "core.h"
 #include "power.h"
+#include "diag.h"
 #include <math.h>
 #include <string.h>
 #include "driver/gpio.h"
@@ -153,8 +154,10 @@ static void task(void *arg)
                 if (!codec_ok || !i2s_init()) { ESP_LOGW(TAG, "no audio"); break; }
             }
             playing = true;
+            diag_flag(DIAG_AUDIO, true);
             play(src, tone, level, secs, hz);
             playing = false;
+            diag_flag(DIAG_AUDIO, false);
         }
     }
 }

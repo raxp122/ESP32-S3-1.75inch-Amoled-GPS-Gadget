@@ -25,6 +25,7 @@
 <main>
   <h1>AmuletOS restart record</h1>
   <p>Copy this text and send it to the developer. It never left your phone: it is only in the link.</p>
+  <p id="parts" hidden></p>
   <pre id="rec">-</pre>
   <div class="row">
     <button id="copy">Copy</button>
@@ -33,11 +34,34 @@
   <div id="msg"></div>
 </main>
 <script>
-  // the pendant encodes the record in the fragment: '+' = space, '!' = new line, the rest percent-encoded
-  var raw = location.hash.slice(1), text = '';
-  try { text = decodeURIComponent(raw.replace(/\+/g, ' ').replace(/!/g, '\n')); } catch (e) { text = raw; }
-  var rec = document.getElementById('rec'), msg = document.getElementById('msg');
+  // the pendant puts the record in the fragment: '+' = space, '!' = new line, the rest
+  // percent-encoded. A long record comes in several codes: "k~N~id~data"; the parts are kept
+  // in this browser until all of them have been scanned.
+  var raw = location.hash.slice(1), text = '', partsMsg = '';
+  function dec(r) {
+    var x = r.replace(/\+/g, ' ').replace(/!/g, '\n');
+    try { return decodeURIComponent(x); } catch (e) { return x; }
+  }
+  var m = /^(\d+)~(\d+)~([0-9a-f]{4})~/.exec(raw);
+  if (m) {
+    var k = +m[1], n = +m[2], key = 'amulet-crash-' + m[3], got = {};
+    try { got = JSON.parse(localStorage.getItem(key) || '{}'); } catch (e) {}
+    got[k] = raw.slice(m[0].length);
+    try { localStorage.setItem(key, JSON.stringify(got)); } catch (e) {}
+    var missing = [], all = '';
+    for (var i = 1; i <= n; i++) { if (got[i] === undefined) missing.push(i); else all += got[i]; }
+    if (missing.length) {
+      text = dec(got[k]);
+      partsMsg = 'Code ' + k + ' of ' + n + '. Tap the code on the pendant for the next one and scan it too ' +
+                 '(missing: ' + missing.join(', ') + '). This shows only this part.';
+    } else {
+      text = dec(all);
+      partsMsg = 'All ' + n + ' codes scanned: this is the whole record.';
+    }
+  } else text = dec(raw);
+  var rec = document.getElementById('rec'), msg = document.getElementById('msg'), pm = document.getElementById('parts');
   rec.textContent = text || 'No record in this link.';
+  if (partsMsg) { pm.textContent = partsMsg; pm.hidden = false; }
   function done(t) { msg.textContent = t; }
   document.getElementById('copy').onclick = function () {
     if (navigator.clipboard && navigator.clipboard.writeText) {
