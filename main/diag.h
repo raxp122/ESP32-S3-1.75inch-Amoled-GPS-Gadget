@@ -9,6 +9,7 @@
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #define DIAG_HANG_S 45
 
@@ -16,6 +17,10 @@ void diag_boot(void);                 // before anything else: takes the record 
 void diag_start_watch(void);          // the hang check (after the LVGL task is up)
 void diag_screen(const char *name);
 void diag_phase(const char *phase);   // a short literal: "timers", "flush", "i2c"...
+void diag_event(const char *name);    // the last input event (a literal)
+#define DIAG_SCREEN_OFF 1
+#define DIAG_AUDIO      2
+void diag_flag(uint8_t bit, bool on);  // context bits, shown as "fl" in the record
 void diag_beat(void);                 // the LVGL loop is alive
 // the record of the last run as text ("" when there was nothing to tell)
 void diag_last(char *buf, size_t n);

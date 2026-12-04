@@ -5,6 +5,15 @@ number of the published release (`0.1.<build>`).
 
 ## Next
 
+- Info › Last restart: the QR code is now a link to a page of the web installer
+  (`crash.html`) that shows the record as text with Copy and Share buttons. The plain record,
+  full of digits, made the iPhone camera offer a phone call.
+- The restart record tells much more: the three screens before, uptime and time on the screen,
+  the last input event, screen-off / sound flags, 10 return addresses of the crashed core and 6
+  of the other one (with its task), a0 / sp / a2 / a3 / ps, the crashed task's TCB, saved top of
+  stack, stack start and free stack, free heap (now, minimum, largest block, PSRAM) and the
+  smallest free stack seen for the main tasks. A long record is split over several QR codes
+  (tap for the next one); the page joins them.
 - New **Morse** app, ported from the old Gadget with touch instead of the BOOT key: a Koch
   listening course (tap the answer), a sending course and a free key where the whole screen is
   the key, a text played in Morse, the table, speed / Farnsworth / tone settings.

@@ -271,6 +271,7 @@ static void touch_policy(void)
 void ui_screen_off(bool lock)
 {
     off = true;
+    diag_flag(DIAG_SCREEN_OFF, true);
     locked = lock;
     display_set_brightness(0);
     touch_policy();
@@ -280,6 +281,7 @@ void ui_wake(void)
 {
     if (!off) return;
     off = false;
+    diag_flag(DIAG_SCREEN_OFF, false);
     locked = false;
     input_mark_activity();
     power_motion_reset();
@@ -409,6 +411,7 @@ static bool is_touch_ev(ev_t e) { return e >= EV_TAP && e <= EV_DIAL_CCW; }
 
 static void on_event(ev_t e, int x, int y)
 {
+    diag_event(ev_name(e));
     if (e == EV_PWR_LONG) { ui_power_off(OFF_BUTTON); return; }
     if (off) {
         if (e == EV_PWR_CLICK) { ui_wake(); return; }

@@ -277,8 +277,20 @@ uint32_t board_gps_last_len(void) { return 0; }
 
 /* ---- diag ---- */
 void diag_screen(const char *n) { (void)n; }
+void diag_event(const char *n) { (void)n; }
+const char *ev_name(ev_t e) { (void)e; return "ev"; }
+void diag_flag(uint8_t b, bool on) { (void)b; (void)on; }
 void diag_phase(const char *p) { (void)p; }
-void diag_last(char *b, size_t n) { snprintf(b, n, "dice timers | lvgl LoadProhibited 42012345 42023456"); }
+void diag_last(char *b, size_t n)
+{
+    snprintf(b, n, "timer-ring timers < timer < home < clock | up 5123s scr 12s ev tap 840ms fl 2\n"
+             "audio LoadProhibited 40383228 4037c3d4 4200a1b2 4200c3d4 4201e5f6 42011122 42013344 42015566\n"
+             "c1/1 x28 pc 40383228 va 00000000 a0 8037c3d4 sp 3fcb1a20 a2 3fc9e2c0 a3 3fcb2b40 ps 60f20\n"
+             "tcb 3fcb2b40 tos 3fcb2a10 stk 3fcb1c00 free 412\n"
+             "other lvgl 4037a1b2 4037c3d4 4200e5f6 42011234 42015678 4201abcd\n"
+             "heap 123456 min 98765 big 65536 ps 7812345\n"
+             "stk lvgl 3120 audio 412 esp_timer 2100 tiT 1800 wifi 2300");
+}
 const char *diag_last_screen(void) { return "dice"; }
 bool diag_last_hang(void) { return false; }
 
