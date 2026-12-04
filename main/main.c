@@ -12,6 +12,8 @@
 #include "power.h"
 #include "sd.h"
 #include "settings.h"
+#include "audio.h"
+#include "timers.h"
 #include "trail.h"
 #include "diag.h"
 #include "ui.h"
@@ -39,6 +41,8 @@ void app_main(void)
     time_from_rtc();
     board_gps_enable(false);   // -G: the Map app switches the GPS on while it is open
     power_init();         // charger for the battery in use, frequency scaling, light sleep
+    audio_init();         // speaker amplifier off until a sound plays
+    timers_init();        // the saved (named) timers
     sd_mount();
     trail_init();         // also clears the vector maps of earlier versions
     media_scan();

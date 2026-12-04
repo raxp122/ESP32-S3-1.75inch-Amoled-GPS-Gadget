@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "ui.h"
+#include "timers.h"
 #include "ota.h"
 #include "settings.h"
 #include "wifi_mgr.h"
@@ -49,7 +50,7 @@ static void ev(ev_t e, int x, int y)
 }
 
 // home ring: the order of main/apps/home.c
-enum { A_PENDANT, A_GALLERY, A_UPLOAD, A_DICE, A_CLOCK, A_SETTINGS, A_INFO, A_CALENDAR, A_TAROT, A_TRAIL, A_COUNT };
+enum { A_PENDANT, A_GALLERY, A_UPLOAD, A_DICE, A_CLOCK, A_SETTINGS, A_INFO, A_CALENDAR, A_TAROT, A_TRAIL, A_TIMER, A_COUNT };
 static int home_sel;
 static void open_app(int a)
 {
@@ -411,6 +412,42 @@ int main(int argc, char **argv)
     ev(EV_BOOT_CLICK, 0, 0);
     ev(EV_BOOT_CLICK, 0, 0);
     sim_gps = 0;
+
+    // timers: a new one with the bezel, running, a pomodoro, the options, the ring, sounds
+    open_app(A_TIMER);
+    shot("61_timer_empty");
+    ev(EV_TAP, SCR_C, SCR_C);
+    for (int i = 0; i < 14; i++) ev(EV_DIAL_CW, 400, 200);
+    shot("62_timer_set");
+    ev(EV_TAP, SCR_C, SCR_C);
+    run(3000);
+    shot("63_timer_running");
+    ev(EV_DIAL_CW, 400, 200);
+    ev(EV_DIAL_CW, 400, 200);
+    shot("64_timer_pomodoro_card");
+    ev(EV_TAP, SCR_C, SCR_C);
+    run(1500);
+    shot("64b_timer_pomodoro");
+    ev(EV_LONG_PRESS, SCR_C, SCR_C);
+    shot("65_timer_options");
+    ev(EV_BOOT_CLICK, 0, 0);
+    tmr_new(g_tmr, TMR_MAX, 2, TMR_PLAIN, NULL, timers_now());
+    strcpy(g_tmr[2].name, "Tè verde");
+    g_tmr[2].saved = 1;
+    run(3500);
+    shot("66_timer_ring");
+    ev(EV_TAP, SCR_C + 68, SCR_C + 112);   // done: a saved timer stays in the list
+    run(300);
+    shot("66b_timer_after_ring");
+    for (int i = 0; i < 6; i++) ev(EV_DIAL_CW, 400, 200);
+    shot("67_timer_sound_card");
+    ev(EV_TAP, SCR_C, SCR_C);
+    shot("67b_timer_sound");
+    ev(EV_BOOT_CLICK, 0, 0);
+    ev(EV_BOOT_LONG, 0, 0);
+    run(300);
+    shot("68_home_timer_status");
+    for (int i = 0; i < TMR_MAX; i++) { g_tmr[i].saved = 0; tmr_stop(&g_tmr[i]); }
 
     // Info: the last restart, a crash during a download
     ui_push(&scr_info, NULL);

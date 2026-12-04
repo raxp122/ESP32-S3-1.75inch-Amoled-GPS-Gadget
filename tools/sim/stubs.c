@@ -277,3 +277,11 @@ void diag_phase(const char *p) { (void)p; }
 void diag_last(char *b, size_t n) { snprintf(b, n, "dice timers | lvgl LoadProhibited 42012345 42023456"); }
 const char *diag_last_screen(void) { return "dice"; }
 bool diag_last_hang(void) { return false; }
+
+/* ---- audio: nothing plays, the state is kept for the scenes ---- */
+#include "audio.h"
+static bool sim_playing;
+void audio_init(void) {}
+void audio_ring(int tone, int level, int secs) { (void)tone; sim_playing = level > 0; (void)secs; }
+void audio_stop(void) { sim_playing = false; }
+bool audio_playing(void) { return sim_playing; }

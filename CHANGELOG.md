@@ -5,6 +5,13 @@ number of the published release (`0.1.<build>`).
 
 ## Next
 
+- New **Timer** app: countdown timers set with the bezel, a gallery of the running ones (pause,
+  one more minute, start over, rename), named timers kept in the list to start again, and a
+  pomodoro (work, short and long breaks). A timer that ends wakes the screen and rings.
+- Sound: the speaker works (ES8311 codec, I2S, amplifier only on while playing), with six
+  synthesised ringtones. Settings › Sounds: volume, ringtone, ring length, pomodoro lengths.
+- The status bar shows the next timer to end.
+
 - Dice: with several d20 the natural 20s and natural 1s are counted ("Natural 20s: 2 · Natural
   1s: 1", also in the history), instead of naming only one of them. A single die still says
   "NATURAL 20!" / "Natural 1".

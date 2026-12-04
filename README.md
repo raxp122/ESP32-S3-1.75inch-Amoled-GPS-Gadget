@@ -19,7 +19,8 @@ over-the-air updates from the GitHub releases.
 
 - [Waveshare ESP32-S3-Touch-AMOLED-1.75](https://www.waveshare.com/esp32-s3-touch-amoled-1.75.htm)
   (also the -B and -G variants): ESP32-S3R8 (8 MB PSRAM), 16 MB flash, CO5300 AMOLED,
-  CST9217 touch, AXP2101 PMU, PCF85063 RTC, QMI8658 IMU, microSD slot.
+  CST9217 touch, AXP2101 PMU, PCF85063 RTC, QMI8658 IMU, microSD slot, ES8311 audio codec.
+- Optional: a small speaker on the board's speaker connector, for the timer ringtones.
 - A **microSD card formatted FAT32**: the media live there.
 - A LiPo battery on the board's battery connector for wearing it.
 - An enclosure that leaves both buttons (**BOOT** and **PWR**) reachable.
@@ -142,6 +143,7 @@ any app, Settings by default (Settings › Screen › Shortcut at the bottom).
 - **Calendar**: three concentric rings, see below.
 - **Tarot**: 78 round cards in a neon style, see below.
 - **Trail** (-G board): record a walk and go back along it, save places and walk to them, see below.
+- **Timer**: countdown timers and a pomodoro that ring on the speaker, see below.
 
 ## Calendar
 
@@ -218,6 +220,32 @@ flies. Black screen, a thin line and a dot on the rim, so the AMOLED stays mostl
   GPS time sets it, and the RTC.
 
 The vector maps of earlier versions (`/amulet/maps`) are deleted from the card at start-up.
+
+## Timer
+
+Countdown timers that ring on the speaker (no alarms and no stopwatch: the pendant may be off
+at a given hour, and its clock is not precise enough for a stopwatch).
+
+- The app is a gallery, one page per timer: turn the bezel or swipe up and down to move. The
+  ring along the edge shows the time left. After the timers come **New timer**, **Pomodoro** and
+  **Ringtone and volume**.
+- **New timer**: turn the bezel to set the time (10 s steps under a minute, up to 15 min steps
+  over two hours, at most 24 h) and tap to start. Hold instead of tapping to give it a name.
+- Tap a timer to pause or resume it. Hold it for its options: pause, one more minute, start
+  over, stop, rename, keep in the list, delete.
+- A timer with a **name** stays in the list after it rang (and after a restart): tap it to start
+  it again. Timers without a name go away once they rang.
+- **Pomodoro**: 25 minutes of work, then a 5 minute break, a 15 minute break every fourth
+  session (the lengths are in the sound settings). Answering the ring starts the next phase.
+- When a timer ends the screen lights up, even from the pendant mode or locked, and the ringtone
+  plays for a minute (30 s to 5 min). Tap to stop it, or the round + on the left for one more minute;
+  PWR or the bezel only silence it. The next timer to end is shown next to the clock at the top.
+- **Settings › Sounds** (also the last page of the app): volume (0 to 10), ringtone (Chime,
+  Music box, Beep, Birds, Zen, Rising: each change plays it), ring length, pomodoro lengths.
+
+The timers count on the chip's clock, which keeps going in light sleep, so they do not need the
+time of day. They are checked by the interface every 200 ms (once a second with the screen
+locked); the speaker amplifier and the codec clocks are on only while a sound plays.
 
 ## App files on the microSD (asset packs)
 
@@ -362,6 +390,7 @@ configuration) and Python with Pillow.
 | `main/media.*`, `main/core.*` | media library, JPEG decoding, AMJ format (pure logic in `core.c`, tested) |
 | `main/web.*`, `main/www/` | web server and the upload / Wi-Fi pages served by the pendant |
 | `main/wifi_mgr.*`, `main/ota.*` | Wi-Fi, hotspot with captive DNS, NTP; updates from GitHub |
+| `main/audio.*`, `main/timers.*` | speaker (ES8311, I2S, a small synthesiser for the ringtones), the timers |
 | `main/i18n.*` | texts in Italian and English |
 | `web/` | web installer (GitHub Pages) |
 | `tools/` | fonts, dependencies, simulator, mock device, asset packs (`tools/packs/`) |

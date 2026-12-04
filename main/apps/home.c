@@ -37,6 +37,7 @@ static const app_t apps[] = {
     {IC_CALENDAR, S_APP_CALENDAR, &scr_calendar},   // new apps at the end: the shortcut setting keeps its index
     {IC_MAGIC, S_APP_TAROT, &scr_tarot},
     {IC_WALK, S_APP_TRAIL, &scr_trail},
+    {IC_HOURGLASS, S_APP_TIMER, &scr_timer},
 };
 #define N_APPS   (int)(sizeof(apps) / sizeof(apps[0]))
 #define RING_R   166

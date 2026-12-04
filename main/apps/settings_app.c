@@ -258,6 +258,12 @@ static void v_night_sum(char *b, int n)
     else snprintf(b, n, "%02d:00 - %02d:00", g_set.night_from_h, g_set.night_to_h);
 }
 
+static void v_sound(char *b, int n)
+{
+    if (g_set.sound_quiet >= 10) snprintf(b, n, "%s", T(S_MUTED));
+    else snprintf(b, n, "%s %d / 10", T(S_VOLUME), 10 - g_set.sound_quiet);
+}
+
 static const menu_item_t top_items[] = {
     {IC_WIFI, S_WIFI, NULL, v_wifi, NULL, NULL, &scr_wifi},
     {IC_SUN, S_SET_SCREEN, NULL, v_screen, NULL, NULL, &scr_menu, &screen_menu},
@@ -265,6 +271,7 @@ static const menu_item_t top_items[] = {
     {IC_MOON, S_SET_NIGHT, NULL, v_night_sum, NULL, NULL, &scr_menu, &night_menu},
     {IC_BAT_FULL, S_SET_BATTERY, NULL, v_batnow, NULL, NULL, &scr_menu, &battery_menu},
     {IC_DOWNLOAD, S_SET_UPDATES, NULL, v_ver, NULL, NULL, &scr_menu, &ota_menu},
+    {IC_SLIDERS, S_SOUND, NULL, v_sound, NULL, NULL, &scr_menu, &timer_sound_menu},
     {IC_LANG, S_LANGUAGE, NULL, v_lang, NULL, a_lang},
     {IC_GLOBE, S_TIMEZONE, NULL, v_tz, NULL, a_tz},
     {IC_CHIP, S_SET_SYSTEM, NULL, NULL, NULL, NULL, &scr_menu, &sys_menu},
