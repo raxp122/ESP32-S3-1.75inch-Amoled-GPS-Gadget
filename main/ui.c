@@ -418,9 +418,15 @@ static void on_event(ev_t e, int x, int y)
         }
         return;
     }
-    if (e == EV_TOUCH_DOWN) { swallow = false; return; }
-    if (swallow && is_touch_ev(e)) return;
     const screen_t *s = ui_current();
+    // the finger itself, for the screens that want it (the Morse key)
+    if (e == EV_TOUCH_DOWN || e == EV_TOUCH_UP) {
+        bool woke = swallow && e == EV_TOUCH_UP;   // the end of the touch that woke the screen
+        if (e == EV_TOUCH_DOWN) swallow = false;
+        if (!woke && s && s->event) s->event(e, x, y);
+        return;
+    }
+    if (swallow && is_touch_ev(e)) return;
     if (e == EV_PWR_CLICK && s == &scr_timer_ring) { timers_quiet(); return; }   // not off while it rings
     if (e == EV_PWR_CLICK) { ui_screen_off(true); return; }
     if (e == EV_PULL_DOWN && !(s->flags & SCR_NO_PULL)) { ui_push(&scr_quick, NULL); return; }

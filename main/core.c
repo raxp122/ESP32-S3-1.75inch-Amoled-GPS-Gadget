@@ -1279,3 +1279,259 @@ int sound_amp(int level)
     if (level > 10) level = 10;
     return 300 + level * level * 140;   // 10: 14300
 }
+
+/* ---------------- Morse ---------------- */
+
+static const struct { char c; const char *m; } MORSE[] = {
+    {'A', ".-"}, {'B', "-..."}, {'C', "-.-."}, {'D', "-.."}, {'E', "."}, {'F', "..-."}, {'G', "--."},
+    {'H', "...."}, {'I', ".."}, {'J', ".---"}, {'K', "-.-"}, {'L', ".-.."}, {'M', "--"}, {'N', "-."},
+    {'O', "---"}, {'P', ".--."}, {'Q', "--.-"}, {'R', ".-."}, {'S', "..."}, {'T', "-"}, {'U', "..-"},
+    {'V', "...-"}, {'W', ".--"}, {'X', "-..-"}, {'Y', "-.--"}, {'Z', "--.."},
+    {'0', "-----"}, {'1', ".----"}, {'2', "..---"}, {'3', "...--"}, {'4', "....-"}, {'5', "....."},
+    {'6', "-...."}, {'7', "--..."}, {'8', "---.."}, {'9', "----."},
+    {'.', ".-.-.-"}, {',', "--..--"}, {'?', "..--.."}, {'/', "-..-."}, {'=', "-...-"}, {'+', ".-.-."},
+    {'-', "-....-"}, {'\'', ".----."}, {'!', "-.-.--"}, {'(', "-.--."}, {')', "-.--.-"}, {':', "---..."},
+    {';', "-.-.-."}, {'"', ".-..-."}, {'@', ".--.-."}, {'&', ".-..."},
+};
+#define N_MORSE (int)(sizeof(MORSE) / sizeof(MORSE[0]))
+
+int morse_count(void) { return N_MORSE; }
+char morse_nth(int i) { return i >= 0 && i < N_MORSE ? MORSE[i].c : 0; }
+
+const char *morse_code(char c)
+{
+    if (c >= 'a' && c <= 'z') c -= 32;
+    for (int i = 0; i < N_MORSE; i++) if (MORSE[i].c == c) return MORSE[i].m;
+    return NULL;
+}
+
+char morse_char(const char *code)
+{
+    if (!code || !code[0]) return 0;
+    for (int i = 0; i < N_MORSE; i++) if (!strcmp(MORSE[i].m, code)) return MORSE[i].c;
+    return 0;
+}
+
+void morse_pretty(const char *code, char *o, size_t n)
+{
+    size_t k = 0;
+    for (const char *c = code; c && *c && k + 5 < n; c++) {
+        if (k) o[k++] = ' ';
+        memcpy(o + k, *c == '-' ? "\xE2\x80\x94" : "\xE2\x80\xA2", 3);
+        k += 3;
+    }
+    if (n) o[k < n ? k : n - 1] = 0;
+}
+
+// accented letters (UTF-8 Latin-1) without the accent; anything else outside ASCII: 0
+static char morse_plain(const unsigned char *s, int *skip)
+{
+    *skip = 0;
+    if (s[0] == 0xC3 && s[1]) {
+        unsigned c1 = s[1];
+        *skip = 1;
+        if ((c1 >= 0x80 && c1 <= 0x85) || (c1 >= 0xA0 && c1 <= 0xA5)) return 'A';
+        if (c1 == 0x87 || c1 == 0xA7) return 'C';
+        if ((c1 >= 0x88 && c1 <= 0x8B) || (c1 >= 0xA8 && c1 <= 0xAB)) return 'E';
+        if ((c1 >= 0x8C && c1 <= 0x8F) || (c1 >= 0xAC && c1 <= 0xAF)) return 'I';
+        if (c1 == 0x91 || c1 == 0xB1) return 'N';
+        if ((c1 >= 0x92 && c1 <= 0x96) || (c1 >= 0xB2 && c1 <= 0xB6)) return 'O';
+        if ((c1 >= 0x99 && c1 <= 0x9C) || (c1 >= 0xB9 && c1 <= 0xBC)) return 'U';
+        return 0;
+    }
+    if (s[0] >= 0x80) {   // other multi-byte characters: skip the whole sequence
+        while (s[*skip + 1] >= 0x80 && s[*skip + 1] < 0xC0) (*skip)++;
+        return 0;
+    }
+    return (char)s[0];
+}
+
+int morse_timeline(const char *text, int char_wpm, int eff_wpm, int16_t *out, int max)
+{
+    if (char_wpm < 5) char_wpm = 5;
+    if (eff_wpm <= 0 || eff_wpm > char_wpm) eff_wpm = char_wpm;
+    float u = 1200.0f / char_wpm, fu = u;
+    if (eff_wpm < char_wpm) {
+        // Farnsworth: the extra time goes into the 19 gap units of "PARIS"
+        float ta = (60.0f * char_wpm - 37.2f * eff_wpm) / (char_wpm * eff_wpm) * 1000.0f;
+        fu = ta / 19.0f;
+    }
+    int n = 0;
+#define PUT(v) do { int v_ = (int)(v); \
+        if (n && out[n - 1] < 0 && v_ < 0) { int s_ = out[n - 1] + v_; out[n - 1] = (int16_t)(s_ < -32000 ? -32000 : s_); } \
+        else if (n < max) out[n++] = (int16_t)v_; } while (0)
+    for (const unsigned char *s = (const unsigned char *)text; *s; s++) {
+        int skip;
+        char c = morse_plain(s, &skip);
+        s += skip;
+        if (c == ' ' || c == '\n') { PUT(-4 * fu); continue; }   // with the letter gap before: 7
+        const char *m = c ? morse_code(c) : NULL;
+        if (!m) continue;
+        for (const char *e = m; *e; e++) {
+            PUT((*e == '-' ? 3 : 1) * u);
+            if (e[1]) PUT(-u);
+        }
+        PUT(-3 * fu);
+    }
+#undef PUT
+    return n;
+}
+
+int morse_notes(const char *text, int char_wpm, int eff_wpm, int hz, note_t *out, int max)
+{
+    static int16_t tl[1024];
+    int n = morse_timeline(text, char_wpm, eff_wpm, tl, max < 1024 ? max : 1024);
+    for (int i = 0; i < n; i++) {
+        int ms = tl[i] < 0 ? -tl[i] : tl[i];
+        out[i] = (note_t){tl[i] > 0 ? (uint16_t)hz : 0, 0, (uint16_t)ms, 100, WAVE_SOFT};
+    }
+    return n;
+}
+
+void md_init(morse_dec_t *d, int wpm)
+{
+    memset(d, 0, sizeof(*d));
+    d->unit = 1200.0f / (wpm > 0 ? wpm : 12);
+    d->word_done = true;
+}
+
+void md_clear(morse_dec_t *d)
+{
+    d->len = 0;
+    d->text[0] = 0;
+    d->n = 0;
+    d->word_done = true;
+    d->got = false;
+}
+
+int md_wpm(const morse_dec_t *d) { return (int)(1200 / d->unit + 0.5f); }
+
+static void md_put(morse_dec_t *d, char c)
+{
+    if (d->len >= (int)sizeof(d->text) - 1) {   // keeps the last characters
+        memmove(d->text, d->text + 40, d->len - 40);
+        d->len -= 40;
+    }
+    d->text[d->len++] = c;
+    d->text[d->len] = 0;
+}
+
+static void md_range(const morse_dec_t *d, int *mn, int *mx)
+{
+    *mn = 1 << 30;
+    *mx = 0;
+    for (int i = 0; i < d->n; i++) {
+        if (d->dur[i] < *mn) *mn = d->dur[i];
+        if (d->dur[i] > *mx) *mx = d->dur[i];
+    }
+}
+
+// dots and dashes of the letter: with short and long signs (one at least twice the other)
+// they are told apart by each other, whatever the speed; all alike, the unit decides
+static void md_classify(const morse_dec_t *d, char *out)
+{
+    int mn, mx;
+    md_range(d, &mn, &mx);
+    bool mixed = mx >= 2 * mn;
+    float mid = (mn + mx) / 2.0f;
+    for (int i = 0; i < d->n; i++) out[i] = (mixed ? d->dur[i] > mid : d->dur[i] > 2.0f * d->unit) ? '-' : '.';
+    out[d->n] = 0;
+}
+
+void md_signs(const morse_dec_t *d, char *out, size_t n)
+{
+    char c[8];
+    md_classify(d, c);
+    snprintf(out, n, "%s", c);
+}
+
+void md_mark(morse_dec_t *d, int ms)
+{
+    if (ms < 15) return;   // a click, not a sign
+    if (d->n < 7) d->dur[d->n++] = (int16_t)(ms > 30000 ? 30000 : ms);
+    // the unit follows the sender (people do not keep a perfect rhythm)
+    int mn, mx;
+    md_range(d, &mn, &mx);
+    if (mx >= 2 * mn) {   // dots and dashes in the same letter: the unit is measured directly
+        float mid = (mn + mx) / 2.0f, s = 0;
+        int k = 0;
+        for (int i = 0; i < d->n; i++) if (d->dur[i] <= mid) { s += d->dur[i]; k++; }
+        if (k) d->unit = d->unit * 0.5f + (s / k) * 0.5f;
+    } else if (ms < 0.6f * d->unit) d->unit = d->unit * 0.6f + ms * 0.4f;            // faster: a dot
+    else if (ms > 4.5f * d->unit) d->unit = d->unit * 0.6f + ms / 3.0f * 0.4f;     // slower: a dash
+    else d->unit = d->unit * 0.85f + (ms > 2.0f * d->unit ? ms / 3.0f : ms) * 0.15f;
+    if (d->unit < 24) d->unit = 24;     // 50 wpm
+    if (d->unit > 300) d->unit = 300;   // 4 wpm
+    d->word_done = false;
+}
+
+void md_gap(morse_dec_t *d, int ms)
+{
+    // the letter ends after 2 units of silence; a sender much slower than the unit guessed so
+    // far keys dots far longer than it: a gap as long as such a dot is still inside the letter
+    float end = 2.0f * d->unit;
+    if (d->n) {
+        int mn, mx;
+        md_range(d, &mn, &mx);
+        if (mn < 2.5f * d->unit && 1.5f * mn > end) end = 1.5f * mn;
+    }
+    if (d->n && ms > end) {   // the letter is over
+        md_classify(d, d->cur);
+        char c = morse_char(d->cur);
+        d->last = c ? c : '?';
+        d->got = true;
+        md_put(d, d->last);
+        d->n = 0;
+    }
+    if (!d->n && !d->word_done && ms > 5.0f * d->unit) {   // the word is over
+        if (d->len && d->text[d->len - 1] != ' ') md_put(d, ' ');
+        d->word_done = true;
+    }
+}
+
+void koch_init(koch_t *k)
+{
+    memset(k, 0, sizeof(*k));
+    k->level = 2;
+}
+
+int koch_recent_pct(const koch_t *k)
+{
+    int ok = 0;
+    for (int i = 0; i < k->recent_n; i++) ok += (k->recent >> i) & 1;
+    return k->recent_n ? ok * 100 / k->recent_n : 0;
+}
+
+int koch_pick(const koch_t *k, int prev, uint32_t (*rnd)(void))
+{
+    int n = k->level < 2 ? 2 : k->level > KOCH_N ? KOCH_N : k->level;
+    for (int tries = 0; tries < 8; tries++) {
+        int pick = n - 1;
+        if (rnd() % 100 >= 30) {   // 30 %: the newest letter; else weighted by the mistakes
+            float w[KOCH_N], tot = 0;
+            for (int i = 0; i < n; i++) {
+                float err = k->tot[i] ? 1.0f - (float)k->ok[i] / k->tot[i] : 0.5f;
+                w[i] = 0.3f + err;
+                tot += w[i];
+            }
+            float x = (rnd() % 10000) / 10000.0f * tot;
+            for (int i = 0; i < n; i++) if ((x -= w[i]) <= 0) { pick = i; break; }
+        }
+        if (pick != prev) return pick;
+    }
+    return (prev + 1) % n;
+}
+
+bool koch_answer(koch_t *k, int idx, bool right)
+{
+    if (idx >= 0 && idx < KOCH_N && k->tot[idx] < 250) { k->tot[idx]++; if (right) k->ok[idx]++; }
+    k->recent = (k->recent << 1) | (right ? 1 : 0);
+    if (k->recent_n < 20) k->recent_n++;
+    if (k->recent_n >= 20 && koch_recent_pct(k) >= 90 && k->level < KOCH_N) {
+        k->level++;
+        k->recent = 0;
+        k->recent_n = 0;
+        return true;
+    }
+    return false;
+}

@@ -724,8 +724,95 @@ static void test_sound(void)
     }
 }
 
+static uint32_t koch_rng(void) { static uint32_t x = 7; x = x * 1103515245u + 12345u; return x >> 8; }
+
+// keys a text into the decoder with timing that wobbles by +-jitter
+static void key_text(morse_dec_t *d, const char *msg, int wpm, double jitter)
+{
+    int16_t tl[600];
+    int n = morse_timeline(msg, wpm, wpm, tl, 600);
+    for (int k = 0; k < n; k++) {
+        double j = 1 + jitter * (2.0 * (koch_rng() % 1000) / 1000.0 - 1);
+        int ms = (int)(abs(tl[k]) * j);
+        if (tl[k] > 0) md_mark(d, ms);
+        else for (int t = 10; t <= ms; t += 10) md_gap(d, t);
+    }
+    md_gap(d, 3000);
+}
+
+static void test_morse(void)
+{
+    CHECK(!strcmp(morse_code('a'), ".-") && !strcmp(morse_code('0'), "-----") && !morse_code('#'));
+    CHECK(morse_char("-.-") == 'K' && morse_char("........") == 0 && morse_char("") == 0);
+    CHECK(strlen(MORSE_KOCH) == KOCH_N);
+    for (int i = 0; i < KOCH_N; i++) CHECK(morse_code(MORSE_KOCH[i]) != NULL);
+    for (int i = 0; i < morse_count(); i++) CHECK(morse_char(morse_code(morse_nth(i))) == morse_nth(i));
+    char b[64];
+    morse_pretty(".-", b, sizeof(b));
+    CHECK(!strcmp(b, "\xE2\x80\xA2 \xE2\x80\x94"));
+    // timing: 20 wpm, a dot is 60 ms; E = dot + letter gap
+    int16_t tl[64];
+    int n = morse_timeline("E", 20, 20, tl, 64);
+    CHECK(n == 2 && tl[0] == 60 && tl[1] == -180);
+    n = morse_timeline("A", 20, 20, tl, 64);
+    CHECK(n == 4 && tl[0] == 60 && tl[1] == -60 && tl[2] == 180 && tl[3] == -180);
+    n = morse_timeline("E E", 20, 20, tl, 64);   // a word gap is 7 units
+    CHECK(n == 4 && tl[1] == -420 && tl[3] == -180);
+    n = morse_timeline("E", 20, 5, tl, 64);      // Farnsworth: same dot, longer gaps
+    CHECK(tl[0] == 60 && tl[1] < -180 * 3);
+    n = morse_timeline("È#a", 20, 20, tl, 64);   // accent dropped, unknown skipped
+    CHECK(n == 2 + 4);
+    note_t nt[64];
+    n = morse_notes("A", 20, 20, 700, nt, 64);
+    CHECK(n == 4 && nt[0].hz == 700 && nt[0].ms == 60 && nt[1].hz == 0 && nt[2].ms == 180);
+    // decoding: steady keying at several speeds, and a shaky hand
+    const int speeds[] = {5, 10, 15, 20, 30};
+    for (int i = 0; i < 5; i++) {
+        morse_dec_t d;
+        md_init(&d, 12);   // the receiver does not know the speed
+        key_text(&d, "PARIS CQ SOS 73", speeds[i], 0);
+        CHECK(!strncmp(d.text, "PARIS CQ SOS 73", 15));
+        CHECK(abs(md_wpm(&d) - speeds[i]) <= speeds[i] / 4 + 1);
+    }
+    morse_dec_t d;
+    md_init(&d, 15);
+    key_text(&d, "PARIS PARIS", 14, 0.25);
+    CHECK(!strncmp(d.text, "PARIS PARIS", 11));
+    md_init(&d, 15);
+    md_mark(&d, 80);
+    md_mark(&d, 240);
+    md_signs(&d, b, sizeof(b));
+    CHECK(!strcmp(b, ".-"));
+    md_gap(&d, 400);
+    CHECK(d.got && d.last == 'A');
+    md_mark(&d, 5);   // a click is not a sign
+    CHECK(d.n == 0);
+    md_clear(&d);
+    CHECK(d.len == 0 && !d.got);
+    // the Koch course: a new letter at 90 % of the last 20
+    koch_t k;
+    koch_init(&k);
+    CHECK(k.level == 2);
+    int prev = -1, same = 0;
+    for (int i = 0; i < 200; i++) {
+        int p = koch_pick(&k, prev, koch_rng);
+        CHECK(p >= 0 && p < k.level);
+        same += p == prev;
+        prev = p;
+    }
+    CHECK(same == 0);
+    for (int i = 0; i < 17; i++) CHECK(!koch_answer(&k, 0, true));
+    CHECK(!koch_answer(&k, 1, false) && !koch_answer(&k, 1, true));
+    CHECK(koch_recent_pct(&k) == 94 && k.recent_n == 19);
+    CHECK(koch_answer(&k, 1, true) && k.level == 3 && k.recent_n == 0);
+    CHECK(k.tot[1] == 3 && k.ok[1] == 2);
+    for (int i = 0; i < 20; i++) koch_answer(&k, 0, i % 2);   // 50 %: no new letter
+    CHECK(k.level == 3);
+}
+
 int main(void)
 {
+    test_morse();
     test_timers();
     test_sound();
     test_trail();

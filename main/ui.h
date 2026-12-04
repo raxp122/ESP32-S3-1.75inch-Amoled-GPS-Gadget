@@ -185,7 +185,8 @@ extern const screen_t scr_home, scr_gallery, scr_pendant, scr_upload, scr_clock,
                       scr_trail, scr_trail_rec, scr_trail_guide, scr_trail_save, scr_trail_del,
                       scr_trail_place,
                       scr_gps_info, scr_gps_qr,
-                      scr_timer, scr_timer_set, scr_timer_ring, scr_timer_opts;
+                      scr_timer, scr_timer_set, scr_timer_ring, scr_timer_opts,
+                      scr_morse, scr_morse_listen, scr_morse_key, scr_morse_text, scr_morse_table;
 void settings_open_battery(void);
 void timer_poll(void);             // from the UI tick: a timer that ended rings (timer.c)
 extern menu_t timer_sound_menu;     // Sounds: volume, ringtone, pomodoro (timer.c)   // Settings › Battery, on the power-off threshold

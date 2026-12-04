@@ -21,6 +21,7 @@ typedef enum {
     EV_BOOT_LONG,      // BOOT held 2 s
     EV_PWR_CLICK,
     EV_PWR_LONG,       // PWR held 5 s: power off
+    EV_TOUCH_UP,       // the finger left (after EV_TOUCH_DOWN; before the tap or swipe it made)
 } ev_t;
 
 #define BOOT_LONG_MS     2000
@@ -38,6 +39,11 @@ void input_set_double_tap(bool wanted);
 // polling period: 12 ms with the touch in use, slower with only the buttons to watch
 // (pendant mode, screen off): every wake-up costs battery
 void input_set_poll_ms(int ms);
+// the finger counts as lifted after ~70 ms without contact (the controller misses frames);
+// quick: ~35 ms, for the Morse key
+void input_set_quick_release(bool on);
+int64_t input_touch_down_us(void);       // when the finger touched (esp_timer clock)
+int64_t input_touch_last_us(void);       // the last time it was seen: when it left, once up
 uint32_t input_idle_ms(void);             // since the last touch or button
 void input_mark_activity(void);
 int  input_boot_held_ms(void);            // 0 when not pressed (or already fired)
