@@ -50,8 +50,20 @@ static void ev(ev_t e, int x, int y)
 }
 
 // home ring: the order of main/apps/home.c
-enum { A_PENDANT, A_GALLERY, A_UPLOAD, A_DICE, A_CLOCK, A_SETTINGS, A_INFO, A_CALENDAR, A_TAROT, A_TRAIL, A_TIMER, A_COUNT };
+enum { A_PENDANT, A_GALLERY, A_UPLOAD, A_DICE, A_CLOCK, A_SETTINGS, A_INFO, A_CALENDAR, A_TAROT, A_TRAIL, A_TIMER, A_MORSE, A_COUNT };
 static int home_sel;
+extern int64_t sim_now_us, sim_touch_down_us, sim_touch_last_us;
+static void run(int ms);
+// a sign on the Morse key: the finger down for ms, then up and a gap
+static void key(int ms, int gap)
+{
+    sim_touch_down_us = sim_now_us;
+    sim_handler(EV_TOUCH_DOWN, SCR_C, SCR_C);
+    run(ms);
+    sim_touch_last_us = sim_now_us - 6000;
+    sim_handler(EV_TOUCH_UP, SCR_C, SCR_C);
+    run(gap);
+}
 static void open_app(int a)
 {
     ev(EV_BOOT_LONG, 0, 0);   // home (from pendant mode: back to the menus first)
@@ -448,6 +460,44 @@ int main(int argc, char **argv)
     run(300);
     shot("68_home_timer_status");
     for (int i = 0; i < TMR_MAX; i++) { g_tmr[i].saved = 0; tmr_stop(&g_tmr[i]); }
+
+    // Morse: the menu, the listening course (question, answer), the sending course, the free
+    // key with "SOS" sent, the table, a text being played
+    open_app(A_MORSE);
+    shot("69_morse_menu");
+    ev(EV_TAP, SCR_C, SCR_C);
+    run(2000);
+    shot("70_morse_listen");
+    ev(EV_TAP, SCR_C - 138, SCR_C + 128);
+    shot("71_morse_listen_answer");
+    ev(EV_BOOT_CLICK, 0, 0);
+    ev(EV_DIAL_CW, 400, 200);
+    ev(EV_TAP, SCR_C, SCR_C);
+    run(300);
+    key(80, 80); key(240, 80);
+    shot("72_morse_send_keying");
+    ev(EV_BOOT_CLICK, 0, 0);
+    ev(EV_DIAL_CW, 400, 200);
+    ev(EV_TAP, SCR_C, SCR_C);
+    run(300);
+    for (int w = 0; w < 2; w++) {
+        const char *sos = "...---...";
+        for (int i = 0; sos[i]; i++) key(sos[i] == '-' ? 240 : 80, (i == 2 || i == 5) ? 240 : 80);
+        run(600);
+    }
+    key(240, 80);   // a T on its way
+    shot("73_morse_free_key");
+    ev(EV_BOOT_CLICK, 0, 0);
+    ev(EV_DIAL_CW, 400, 200);
+    ev(EV_DIAL_CW, 400, 200);
+    ev(EV_TAP, SCR_C, SCR_C);
+    shot("74_morse_table");
+    ev(EV_BOOT_CLICK, 0, 0);
+    ev(EV_DIAL_CCW, 400, 200);
+    ev(EV_TAP, SCR_C, SCR_C);
+    shot("75_morse_text_keyboard");
+    ev(EV_BOOT_CLICK, 0, 0);
+    ev(EV_BOOT_CLICK, 0, 0);
 
     // Info: the last restart, a crash during a download
     ui_push(&scr_info, NULL);

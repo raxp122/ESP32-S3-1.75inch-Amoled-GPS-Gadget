@@ -33,11 +33,12 @@ static ev_handler_t handler;
 static lv_timer_t *poll_timer;
 static int64_t last_activity_us;
 static volatile bool touch_on = true, dtap_wanted;
+static int release_polls = RELEASE_POLLS;
 
 static struct {
     bool down, moved, long_fired, dial;
     int sx, sy, lx, ly;
-    int64_t t0;
+    int64_t t0, last_us;        // the first and the last poll that saw the finger
     int release_cnt;
     float last_ang, acc_ang;
 } g;
@@ -100,6 +101,10 @@ void input_set_poll_ms(int ms)
     if (poll_timer && cur != ms) { cur = ms; lv_timer_set_period(poll_timer, ms); }
 }
 
+void input_set_quick_release(bool on) { release_polls = on ? 3 : RELEASE_POLLS; }
+int64_t input_touch_down_us(void) { return g.t0; }
+int64_t input_touch_last_us(void) { return g.last_us; }
+
 void input_set_double_tap(bool w) { dtap_wanted = w; if (!w) tap.pending = false; }
 
 static float angle_of(int x, int y) { return atan2f((float)(y - SCR_C), (float)(x - SCR_C)) * 57.29578f; }
@@ -146,8 +151,10 @@ static void process_touch(int64_t now)
     bool pressed = touch_read(&x, &y);
     if (pressed) {
         g.release_cnt = 0;
+        g.last_us = now;
         if (!g.down) {
-            g = (typeof(g)){.down = true, .sx = x, .sy = y, .lx = x, .ly = y, .t0 = now, .last_ang = angle_of(x, y)};
+            g = (typeof(g)){.down = true, .sx = x, .sy = y, .lx = x, .ly = y, .t0 = now, .last_us = now,
+                            .last_ang = angle_of(x, y)};
             emit(EV_TOUCH_DOWN, x, y);
             return;
         }
@@ -180,8 +187,9 @@ static void process_touch(int64_t now)
         return;
     }
     if (!g.down) return;
-    if (++g.release_cnt < RELEASE_POLLS) return;
+    if (++g.release_cnt < release_polls) return;
     g.down = false;
+    emit(EV_TOUCH_UP, g.lx, g.ly);
     on_release(now);
 }
 
@@ -232,6 +240,6 @@ const char *ev_name(ev_t e)
 {
     static const char *n[] = {"none", "down", "tap", "double-tap", "long-press", "swipe-up", "swipe-down",
                               "swipe-left", "swipe-right", "pull-down", "dial-cw", "dial-ccw",
-                              "boot", "boot-long", "pwr", "pwr-long"};
+                              "boot", "boot-long", "pwr", "pwr-long", "up"};
     return e < sizeof(n) / sizeof(n[0]) ? n[e] : "?";
 }

@@ -144,6 +144,7 @@ any app, Settings by default (Settings › Screen › Shortcut at the bottom).
 - **Tarot**: 78 round cards in a neon style, see below.
 - **Trail** (-G board): record a walk and go back along it, save places and walk to them, see below.
 - **Timer**: countdown timers and a pomodoro that ring on the speaker, see below.
+- **Morse**: learn to hear and send Morse code, with the screen as the key, see below.
 
 ## Calendar
 
@@ -246,6 +247,28 @@ at a given hour, and its clock is not precise enough for a stopwatch).
 The timers count on the chip's clock, which keeps going in light sleep, so they do not need the
 time of day. They are checked by the interface every 200 ms (once a second with the screen
 locked); the speaker amplifier and the codec clocks are on only while a sound plays.
+
+## Morse
+
+A Morse trainer (from the author's earlier Gadget firmware), played on the speaker. Everything
+is done by touch: the buttons are only for going back.
+
+- **Listen** (Koch method): a letter plays, tap the right one among up to four. Tap anywhere
+  else to hear it again. It starts with K and M; at 90 % over the last 20 answers a new letter
+  opens (it plays three times), up to 40 (letters, digits, punctuation). New letters and the
+  ones you miss come up more often, never the same one twice in a row. A right answer moves on
+  by itself; a wrong one plays again with the answer in sight.
+- **Send**: key the letter shown with your finger anywhere on the screen (short = dot, long =
+  dash). It hears your speed, tells you what you sent and moves on. Swipe up for another letter.
+- **Free key**: key anything, it is decoded as you go and your speed is shown. Swipe up clears.
+- **Text**: type a text, it plays in Morse with the letter and its signs shown while playing.
+- **Table**: every character with its signs; tap to hear it.
+- **Settings**: speed (5-35 words per minute), effective speed (Farnsworth spacing: fast
+  letters with longer gaps, the recommended way to learn), tone (400-1200 Hz), start the course
+  over. The volume is the one of Settings › Sounds.
+
+Swipe right or BOOT goes back. While the key is open the finger counts as lifted after ~35 ms
+instead of ~70 ms, so short dots are not stretched.
 
 ## App files on the microSD (asset packs)
 

@@ -67,6 +67,10 @@ uint32_t input_idle_ms(void) { return 0; }
 void input_mark_activity(void) {}
 int input_boot_held_ms(void) { return sim_boot_held; }
 int input_pwr_held_ms(void) { return sim_pwr_held; }
+int64_t sim_touch_down_us, sim_touch_last_us;
+void input_set_quick_release(bool on) { (void)on; }
+int64_t input_touch_down_us(void) { return sim_touch_down_us; }
+int64_t input_touch_last_us(void) { return sim_touch_last_us; }
 
 /* ---- settings ---- */
 settings_t g_set;
@@ -285,3 +289,6 @@ void audio_init(void) {}
 void audio_ring(int tone, int level, int secs) { (void)tone; sim_playing = level > 0; (void)secs; }
 void audio_stop(void) { sim_playing = false; }
 bool audio_playing(void) { return sim_playing; }
+void audio_notes(const note_t *n, int c, int level) { (void)n; (void)c; sim_playing = level > 0; }
+void audio_key_begin(int hz, int level) { (void)hz; (void)level; }
+void audio_key(bool on) { (void)on; }

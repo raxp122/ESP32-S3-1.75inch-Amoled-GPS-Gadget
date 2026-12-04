@@ -346,3 +346,58 @@ void     synth_start(synth_t *s, const note_t *notes, int count, int rate);
 int      synth_fill(synth_t *s, int16_t *out, int frames, int amp);
 // the volume steps 0..10 as an amplitude (perceived loudness grows by the square)
 int      sound_amp(int level);
+
+/* ---- Morse code (from the old Gadget's trainer) ----
+ * ITU timing: dot = 1 unit, dash = 3, gap inside a letter = 1, between letters = 3, between
+ * words = 7; unit in ms = 1200 / words per minute. Farnsworth spacing keeps the letters fast
+ * and stretches only the gaps between them (the way to learn). */
+#define MORSE_KOCH  "KMRSUAPTLOWI.NJEF0Y,VG5/Q9ZH38B?427C1D6X"   // order of the Koch method
+#define KOCH_N      40
+
+const char *morse_code(char c);          // ".-" for 'A' (any case); NULL when there is none
+char morse_char(const char *code);       // the other way; 0 when the code does not exist
+int  morse_count(void);
+char morse_nth(int i);
+// ".-" -> "• —" (UTF-8, for the screen)
+void morse_pretty(const char *code, char *out, size_t n);
+// what to play: durations in ms, > 0 a tone, < 0 silence; how many were written. Accented
+// letters go without the accent, characters without a code are skipped.
+int  morse_timeline(const char *text, int char_wpm, int eff_wpm, int16_t *out, int max);
+// the same as notes for the synthesiser (a soft sine at hz)
+int  morse_notes(const char *text, int char_wpm, int eff_wpm, int hz, note_t *out, int max);
+
+// decoding from the key timing: the speed follows whoever sends
+typedef struct {
+    float   unit;          // estimated dot length (ms)
+    char    cur[8];        // signs of the letter being sent
+    int16_t dur[8];        // and their lengths (classified when the letter ends)
+    int     n;
+    char    text[200];     // what was decoded (the last characters)
+    int     len;
+    bool    word_done;     // the word gap is in already
+    char    last;          // the last character ('?' for a code that does not exist)
+    bool    got;           // a new character (cleared by the reader)
+} morse_dec_t;
+
+void md_init(morse_dec_t *d, int wpm);
+void md_mark(morse_dec_t *d, int ms);   // a tone of ms just ended
+void md_gap(morse_dec_t *d, int ms);    // silence for ms so far (call it while it lasts)
+void md_clear(morse_dec_t *d);
+int  md_wpm(const morse_dec_t *d);
+void md_signs(const morse_dec_t *d, char *out, size_t n);   // the letter being sent, as ".-"
+
+// the Koch course: letters open one at a time, at 90 % over the last 20 answers
+typedef struct {
+    uint8_t  level;            // letters open (2..KOCH_N)
+    uint8_t  ok[KOCH_N], tot[KOCH_N];
+    uint32_t recent;           // the last answers, bit 1 = right
+    uint8_t  recent_n;
+} koch_t;
+
+void koch_init(koch_t *k);
+// the next letter (index in MORSE_KOCH): the newest one often, then the ones that go wrong;
+// never the same as prev twice in a row (when there is a choice)
+int  koch_pick(const koch_t *k, int prev, uint32_t (*rnd)(void));
+// counts an answer: true when it opened a new letter
+bool koch_answer(koch_t *k, int idx, bool right);
+int  koch_recent_pct(const koch_t *k);

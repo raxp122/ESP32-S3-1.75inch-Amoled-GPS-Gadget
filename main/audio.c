@@ -4,6 +4,7 @@
 #include "board.h"
 #include "core.h"
 #include "power.h"
+#include <math.h>
 #include <string.h>
 #include "driver/gpio.h"
 #include "driver/i2s_std.h"
@@ -15,7 +16,7 @@
 static const char *TAG = "audio";
 
 #define RATE    16000
-#define FRAMES  256
+#define FRAMES  128     // 8 ms: the key answers quickly
 
 static i2s_chan_handle_t tx;
 static TaskHandle_t task_h;
@@ -62,6 +63,8 @@ static bool i2s_init(void)
 {
     i2s_chan_config_t cc = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
     cc.auto_clear = true;
+    cc.dma_desc_num = 4;     // ~32 ms queued: the Morse key must not lag
+    cc.dma_frame_num = 128;
     if (i2s_new_channel(&cc, &tx, NULL) != ESP_OK) return false;
     i2s_std_config_t sc = {
         .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(RATE),
@@ -81,15 +84,26 @@ static bool i2s_init(void)
 
 static void pa(bool on) { gpio_set_level(PIN_SPK_PA, on); }
 
-static void play(int tone, int level, int secs)
+// what to play: a ringtone (repeated for a while), a list of notes (once), or the key: a
+// steady tone switched on and off by audio_key() until audio_stop()
+enum { SRC_RING, SRC_NOTES, SRC_KEY };
+#define MAX_NOTES 512
+static note_t notes_buf[MAX_NOTES];
+static int notes_n;
+static volatile int req_src, req_hz;
+static volatile bool key_on;
+
+static void play(int src, int tone, int level, int secs, int hz)
 {
     static int16_t mono[FRAMES], st[FRAMES * 2];
     int count;
-    const note_t *notes = ringtone(tone, &count);
+    const note_t *notes = src == SRC_RING ? ringtone(tone, &count) : notes_buf;
+    if (src == SRC_NOTES) count = notes_n;
     int amp = sound_amp(level);
     int64_t until = esp_timer_get_time() + (int64_t)secs * 1000000;
     synth_t s;
-    synth_start(&s, notes, count, RATE);
+    synth_start(&s, notes, src == SRC_KEY ? 0 : count, RATE);
+    float ph = 0, env = 0;
     power_hold(true);
     i2s_channel_enable(tx);
     // a little silence first: the codec and the amplifier settle without a pop
@@ -99,10 +113,21 @@ static void play(int tone, int level, int secs)
     pa(true);
     vTaskDelay(pdMS_TO_TICKS(8));
     while (!req_stop && !req_new) {
-        int n = synth_fill(&s, mono, FRAMES, amp);
-        if (n < FRAMES) {   // the melody ended: again, while there is time
-            if (secs && esp_timer_get_time() < until) synth_start(&s, notes, count, RATE);
-            if (!n) { if (s.idx < s.count) continue; else break; }
+        int n = FRAMES;
+        if (src == SRC_KEY) {   // a sine with 4 ms edges: no click when the key moves
+            float step = (float)hz / RATE, target = key_on ? 1.0f : 0.0f;
+            for (int i = 0; i < FRAMES; i++) {
+                env += (target - env) * 0.016f;
+                ph += step;
+                if (ph >= 1) ph -= 1;
+                mono[i] = (int16_t)(sinf(ph * 6.2831853f) * env * amp);
+            }
+        } else {
+            n = synth_fill(&s, mono, FRAMES, amp);
+            if (n < FRAMES) {   // the melody ended: again, while there is time
+                if (secs && esp_timer_get_time() < until) synth_start(&s, notes, count, RATE);
+                if (!n) { if (s.idx < s.count) continue; else break; }
+            }
         }
         for (int i = 0; i < FRAMES; i++) st[2 * i] = st[2 * i + 1] = i < n ? mono[i] : 0;
         i2s_channel_write(tx, st, sizeof(st), &w, portMAX_DELAY);
@@ -121,14 +146,14 @@ static void task(void *arg)
         while (req_new) {
             req_new = false;
             req_stop = false;
-            int tone = req_tone, level = req_level, secs = req_secs;
+            int src = req_src, tone = req_tone, level = req_level, secs = req_secs, hz = req_hz;
             if (level <= 0) continue;
             if (!tx) {
                 codec_ok = codec_init();
                 if (!codec_ok || !i2s_init()) { ESP_LOGW(TAG, "no audio"); break; }
             }
             playing = true;
-            play(tone, level, secs);
+            play(src, tone, level, secs, hz);
             playing = false;
         }
     }
@@ -142,16 +167,39 @@ void audio_init(void)
     xTaskCreatePinnedToCore(task, "audio", 4096, NULL, 6, &task_h, 1);
 }
 
-void audio_ring(int tone, int level, int secs)
+static void request(int src, int tone, int level, int secs, int hz)
 {
     if (!task_h) return;
+    req_src = src;
     req_tone = tone;
     req_level = level;
     req_secs = secs;
+    req_hz = hz;
     req_new = true;
     xTaskNotifyGive(task_h);
 }
 
-void audio_stop(void) { req_stop = true; }
+void audio_ring(int tone, int level, int secs) { request(SRC_RING, tone, level, secs, 0); }
+
+void audio_notes(const note_t *notes, int count, int level)
+{
+    // the one playing stops first: its notes are about to be replaced
+    req_stop = true;
+    for (int i = 0; i < 50 && playing; i++) vTaskDelay(pdMS_TO_TICKS(2));
+    if (count > MAX_NOTES) count = MAX_NOTES;
+    memcpy(notes_buf, notes, count * sizeof(note_t));
+    notes_n = count;
+    request(SRC_NOTES, 0, level, 0, 0);
+}
+
+void audio_key_begin(int hz, int level)
+{
+    key_on = false;
+    request(SRC_KEY, 0, level, 0, hz);
+}
+
+void audio_key(bool on) { key_on = on; }
+
+void audio_stop(void) { req_stop = true; key_on = false; }
 
 bool audio_playing(void) { return playing || req_new; }

@@ -5,6 +5,14 @@ number of the published release (`0.1.<build>`).
 
 ## Next
 
+- New **Morse** app, ported from the old Gadget with touch instead of the BOOT key: a Koch
+  listening course (tap the answer), a sending course and a free key where the whole screen is
+  the key, a text played in Morse, the table, speed / Farnsworth / tone settings.
+- Morse logic in `core.c` with tests; the decoder now also follows a sender much slower than
+  it expected, and a word gap is 7 units (it was 10).
+- Audio: notes played once and a key-controlled tone, with less buffering (quicker response).
+- Input: an event when the finger leaves, with its exact times.
+
 - Stability: the CPU now stays powered during light sleep. Powering it down (saving and
   restoring its state and the cache tags at every wake) is the most likely cause of the rare
   crashes in the idle task (an illegal instruction, cache errors with no CPU to blame), seen
