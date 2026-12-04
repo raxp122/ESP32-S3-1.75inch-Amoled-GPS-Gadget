@@ -5,6 +5,13 @@ number of the published release (`0.1.<build>`).
 
 ## Next
 
+- Stability: the CPU now stays powered during light sleep. Powering it down (saving and
+  restoring its state and the cache tags at every wake) is the most likely cause of the rare
+  crashes in the idle task (an illegal instruction, cache errors with no CPU to blame), seen
+  after a long time in the Dice app. Sleep costs about 0.65 mA more.
+- Crash record: also the exception cause, the faulting address, the core that reported it and
+  where the other core was, in Info › Last restart and its QR.
+
 - New **Timer** app: countdown timers set with the bezel, a gallery of the running ones (pause,
   one more minute, start over, rename), named timers kept in the list to start again, and a
   pomodoro (work, short and long breaks). A timer that ends wakes the screen and rings.

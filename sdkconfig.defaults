@@ -41,6 +41,10 @@ CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM=y
 CONFIG_PM_ENABLE=y
 CONFIG_FREERTOS_USE_TICKLESS_IDLE=y
 CONFIG_FREERTOS_IDLE_TIME_BEFORE_SLEEP=3
+# The CPU stays powered in light sleep: with it powered down (its state and the cache tags saved
+# and restored at every wake) the pendant crashed now and then in the idle task (illegal
+# instruction, cache errors with no CPU to blame). Costs ~0.65 mA while sleeping.
+# CONFIG_PM_POWER_DOWN_CPU_IN_LIGHT_SLEEP is not set
 
 # Faster downloads (maps): bigger TCP window and Wi-Fi receive buffers (in PSRAM)
 CONFIG_LWIP_TCP_WND_DEFAULT=32768
