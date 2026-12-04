@@ -19,7 +19,7 @@
 
 static const char *TAG = "diag";
 
-#define MAGIC 0xD1A6C0DEu
+#define MAGIC 0xD1A6C0DFu   // a new layout: a new magic (the old record is not read)
 #define N_PC 6
 typedef struct {
     uint32_t magic;
@@ -29,7 +29,13 @@ typedef struct {
     uint32_t pc[N_PC];
     uint8_t cache_err;               // the cache error interrupt: details below
     uint32_t ilg, mmu_vaddr, mmu_content, acs0, acs1;
+    // the raw exception: cause, address, the core that reported it, and where the other core was
+    uint32_t exccause, excvaddr, frame_pc;
+    int8_t   core, frame_core;
+    uint32_t other_pc[3];
 } rec_t;
+
+extern void *g_exc_frames[portNUM_PROCESSORS];   // panic_handler.c: the frame of each core
 
 static RTC_NOINIT_ATTR rec_t rec;   // this run
 static rec_t last;                  // the run before
@@ -91,7 +97,12 @@ void __wrap_esp_panic_handler(panic_info_t *info)
     if (!rec.panicked) {
         rec.panicked = 1;
         const XtExcFrame *f = info->frame;
+        rec.core = (int8_t)info->core;
+        rec.frame_core = f == g_exc_frames[0] ? 0 : f == g_exc_frames[1] ? 1 : -1;
         if (f) {
+            rec.exccause = f->exccause;
+            rec.excvaddr = f->excvaddr;
+            rec.frame_pc = f->pc;
             esp_backtrace_frame_t bt = {.pc = f->pc, .sp = f->a1, .next_pc = f->a0, .exc_frame = (void *)f};
             rec.pc[0] = esp_cpu_process_stack_pc(bt.pc);
             for (int i = 1; i < N_PC && bt.next_pc; i++) {
@@ -107,6 +118,17 @@ void __wrap_esp_panic_handler(panic_info_t *info)
                 rec.mmu_content = REG_READ(EXTMEM_CACHE_MMU_FAULT_CONTENT_REG);
                 rec.acs0 = REG_READ(EXTMEM_CORE0_ACS_CACHE_INT_ST_REG);
                 rec.acs1 = REG_READ(EXTMEM_CORE1_ACS_CACHE_INT_ST_REG);
+            }
+        }
+        // the other core (a cache error cannot tell which one made the bad access)
+        for (int c = 0; c < portNUM_PROCESSORS; c++) {
+            const XtExcFrame *o = g_exc_frames[c];
+            if (!o || o == f) continue;
+            esp_backtrace_frame_t bt = {.pc = o->pc, .sp = o->a1, .next_pc = o->a0, .exc_frame = (void *)o};
+            rec.other_pc[0] = esp_cpu_process_stack_pc(bt.pc);
+            for (int i = 1; i < 3 && bt.next_pc; i++) {
+                if (!esp_backtrace_get_next_frame(&bt)) break;
+                rec.other_pc[i] = esp_cpu_process_stack_pc(bt.pc);
             }
         }
         const char *rs = info->reason ? info->reason : "";
@@ -133,6 +155,11 @@ void diag_last(char *b, size_t n)
     if (last.panicked && o < n) {
         o += snprintf(b + o, n - o, " | %s %s", last.task, last.reason);
         for (int i = 0; i < N_PC && last.pc[i] && o < n; i++) o += snprintf(b + o, n - o, " %08lx", (unsigned long)last.pc[i]);
+        if (o < n)
+            o += snprintf(b + o, n - o, " | c%d/%d x%lu pc %08lx va %08lx", last.core, last.frame_core,
+                          (unsigned long)last.exccause, (unsigned long)last.frame_pc, (unsigned long)last.excvaddr);
+        if (last.other_pc[0] && o < n) o += snprintf(b + o, n - o, " | other");
+        for (int i = 0; i < 3 && last.other_pc[i] && o < n; i++) o += snprintf(b + o, n - o, " %08lx", (unsigned long)last.other_pc[i]);
         if (last.cache_err && o < n)
             o += snprintf(b + o, n - o, " | ilg %lx mmu %08lx %lx acs %lx %lx", (unsigned long)last.ilg,
                           (unsigned long)last.mmu_vaddr, (unsigned long)last.mmu_content, (unsigned long)last.acs0,
