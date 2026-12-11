@@ -24,6 +24,11 @@ video caricati dal telefono.
   un'app li chiede (contati: `gps_start`/`gps_stop`). `main/trail.*`: percorso registrato (un punto ogni
   30 s, anche ad app chiusa) e posizioni salvate sulla microSD (`/amulet/trail`); app Sentiero in
   `apps/trail_app.c`.
+- `main/hw.*`: hardware opzionale (altoparlante da impostazione, GPS rilevato all'avvio); le app che lo
+  richiedono (`needs` in `home.c`) spariscono dalla home se manca.
+- `main/diag.*`, `main/report.*`, `main/www/diag.html`: record dei crash (RTC), log in PSRAM che
+  sopravvive al riavvio, report completo servito dal ciondolo (Info › Segnala un problema) e salvato
+  sulla microSD (`/amulet/.diag`) dopo un crash.
 - `main/i18n.*`: testi in italiano e inglese.
 - `tools/sim/`: simulatore (il vero codice dell'interfaccia con hardware finto). `sh tools/sim/run.sh`
   scrive in `tools/sim/out/` le schermate e `layout-report.md` (testi fuori dal cerchio). Le modifiche

@@ -8,7 +8,8 @@
 #include "esp_system.h"
 #include "diag.h"
 #include <string.h>
-#include <ctype.h>
+#include "web.h"
+#include "report.h"
 #include "sd.h"
 #include "settings.h"
 #include "wifi_mgr.h"
@@ -75,96 +76,13 @@ static void v_restart(char *b, int n)
     else snprintf(b, n, "%s", why);
 }
 
-// the record of the last restart as QR codes: links to a page of the web installer that shows
-// the record as copyable text (a bare record full of digits makes the iPhone camera offer a phone
-// call). The record is in the fragment, which the browser never sends to the server: '+' is a
-// space, '!' a new line, the rest percent-encoded. A long record is split over several codes
-// ("k~N~id~" before the data; tap for the next one): the page keeps the parts and joins them.
-#define QR_PART 250     // encoded characters per code: dense codes do not scan from this screen
-#define QR_MAXP 6
-static char q_raw[1400];
-static int q_start[QR_MAXP + 1], q_parts, q_cur;
-static unsigned q_id;
-static lv_obj_t *q_qr, *q_lbl;
-
-static bool q_plain(unsigned char ch) { return isalnum(ch) || strchr("-._~:/,;=()*@", ch); }
-static int q_enc_len(unsigned char ch) { return ch == ' ' || ch == '\n' || q_plain(ch) ? 1 : 3; }
-
-static void q_show(int k)
+static void v_report(char *b, int n)
 {
-    static char t[QR_PART + 160];
-    q_cur = k;
-    int n = snprintf(t, sizeof(t), "%s#", CRASH_PAGE_URL);
-    if (q_parts > 1) n += snprintf(t + n, sizeof(t) - n, "%d~%d~%04x~", k + 1, q_parts, q_id & 0xFFFF);
-    for (int i = q_start[k]; i < q_start[k + 1] && n < (int)sizeof(t) - 4; i++) {
-        unsigned char ch = (unsigned char)q_raw[i];
-        if (ch == ' ') t[n++] = '+';
-        else if (ch == '\n') t[n++] = '!';
-        else if (q_plain(ch)) t[n++] = ch;
-        else n += snprintf(t + n, 4, "%%%02X", ch);
-    }
-    t[n] = 0;
-    lv_qrcode_update(q_qr, t, strlen(t));
-    if (q_parts > 1) {
-        char l[32];
-        snprintf(l, sizeof(l), "%d / %d", k + 1, q_parts);
-        lv_label_set_text(q_lbl, l);
-    }
+    char names[REPORT_KEEP][16];
+    int k = report_saved(names, REPORT_KEEP);
+    if (k) snprintf(b, n, T(S_REPORT_SAVED), k);
+    else snprintf(b, n, "%s", T(S_REPORT_OPEN));
 }
-
-static void q_enter(lv_obj_t *root, void *arg)
-{
-    char d[1100], why[96];
-    diag_last(d, sizeof(d));
-    v_restart(why, sizeof(why));
-    snprintf(q_raw, sizeof(q_raw), "AmuletOS %s restart %d\n%s\n%s", ota_current(), (int)esp_reset_reason(), why,
-             d[0] ? d : "-");
-    // the parts: split between characters (never inside a UTF-8 sequence), preferring new lines
-    q_id = 2166136261u;
-    for (const char *c = q_raw; *c; c++) q_id = (q_id ^ (unsigned char)*c) * 16777619u;
-    int len = strlen(q_raw);
-    q_parts = 0;
-    q_start[0] = 0;
-    int i = 0;
-    while (i < len && q_parts < QR_MAXP) {
-        int e = 0, j = i, last_nl = -1;
-        for (; j < len; j++) {
-            unsigned char ch = (unsigned char)q_raw[j];
-            if ((ch & 0xC0) != 0x80 && e + 4 > QR_PART) break;
-            e += q_enc_len(ch);
-            if (ch == '\n') last_nl = j + 1;
-        }
-        if (j < len && last_nl > i + QR_PART / 3) j = last_nl;
-        if (q_parts == QR_MAXP - 1) j = len;   // never lose the end: the last code takes the rest
-        q_start[++q_parts] = j;
-        i = j;
-    }
-    lv_obj_t *box = lv_obj_create(root);
-    lv_obj_remove_style_all(box);
-    lv_obj_set_size(box, 320, 320);
-    lv_obj_set_style_bg_color(box, lv_color_white(), 0);
-    lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(box, 24, 0);
-    lv_obj_center(box);
-    q_qr = lv_qrcode_create(box);
-    lv_qrcode_set_size(q_qr, 296);
-    lv_qrcode_set_dark_color(q_qr, lv_color_black());
-    lv_qrcode_set_light_color(q_qr, lv_color_white());
-    lv_obj_center(q_qr);
-    q_lbl = ui_label(root, &font_s, C_DIM, "");
-    lv_obj_align(q_lbl, LV_ALIGN_CENTER, 0, 186);
-    q_show(0);
-}
-
-static bool q_event(ev_t e, int x, int y)
-{
-    if (e != EV_TAP) return false;
-    if (q_cur + 1 < q_parts) q_show(q_cur + 1);
-    else ui_pop();
-    return true;
-}
-
-static const screen_t scr_diag_qr = {"diag-qr", q_enter, NULL, q_event, NULL, SCR_NO_STATUS};
 
 static const menu_item_t items[] = {
     {IC_BAT_FULL, S_INFO_BATTERY, NULL, v_battery},
@@ -176,7 +94,9 @@ static const menu_item_t items[] = {
     {IC_GEM, S_INFO_VERSION, NULL, v_version},
     {IC_CHIP, S_INFO_MEMORY, NULL, v_mem},
     {IC_HOURGLASS, S_INFO_UPTIME, NULL, v_uptime},
-    {IC_CHIP, S_INFO_RESTART, NULL, v_restart, NULL, NULL, &scr_diag_qr},
+    // a tap: the bug report page (the whole record, logs and state, on the phone)
+    {IC_CHIP, S_INFO_RESTART, NULL, v_restart, NULL, NULL, &scr_upload, (void *)WEB_DIAG},
+    {IC_WARN, S_REPORT, NULL, v_report, NULL, NULL, &scr_upload, (void *)WEB_DIAG},
 };
 static menu_t info_menu = {S_APP_INFO, items, sizeof(items) / sizeof(items[0]), 0};
 

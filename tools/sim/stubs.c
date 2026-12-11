@@ -277,6 +277,17 @@ uint32_t board_gps_last_len(void) { return 0; }
 
 /* ---- diag ---- */
 void diag_screen(const char *n) { (void)n; }
+/* ---- hardware and bug report ---- */
+#include "hw.h"
+#include "report.h"
+int hw_gps_found(void) { return HW_FOUND_YES; }
+int hw_now(void) { return hw_present(g_set.hw_no_speaker, g_set.hw_gps, hw_gps_found()); }
+int report_saved(char names[][16], int max)
+{
+    int n = max < 2 ? max : 2;
+    for (int i = 0; i < n; i++) snprintf(names[i], 16, "r%03d.txt", 2 - i);
+    return n;
+}
 void diag_event(const char *n) { (void)n; }
 const char *ev_name(ev_t e) { (void)e; return "ev"; }
 void diag_flag(uint8_t b, bool on) { (void)b; (void)on; }

@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>AmuletOS report</title>
+<style>
+:root{--bg:#0a0908;--card:#151412;--line:#2a2723;--text:#f4f1ea;--dim:#8c877d;--acc:#e9c46a;--ok:#6be39a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,-apple-system,Segoe UI,sans-serif;padding:20px 16px 50px;max-width:760px;margin:auto}
+h1{font-size:1.4rem;margin:0 0 4px;font-weight:600}
+p{color:var(--dim);margin:0 0 16px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}
+button{flex:1 1 120px;padding:13px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--text);font:600 .95rem system-ui}
+button.go{background:var(--acc);color:#1a1405;border:0}
+button.sel{border-color:var(--acc)}
+pre{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;white-space:pre-wrap;word-break:break-all;font:12px/1.4 ui-monospace,Menlo,monospace;min-height:120px;-webkit-user-select:text;user-select:text}
+input{width:100%;padding:13px;border-radius:12px;border:1px solid var(--line);background:#0f0e0c;color:var(--text);font:inherit;margin:0 0 10px}
+#msg{color:var(--ok);min-height:1.4em;margin:0 0 8px}
+#pinbox{display:none}
+</style>
+</head>
+<body>
+<h1 data-t="title"></h1>
+<p data-t="sub"></p>
+<div id="pinbox"><input id="pin" inputmode="numeric" maxlength="4" autocomplete="off"><button class="go" id="pingo" data-t="open"></button></div>
+<div class="row" id="which"></div>
+<div class="row">
+  <button class="go" id="copy" data-t="copy"></button>
+  <button id="share" data-t="share"></button>
+  <button id="save" data-t="save"></button>
+</div>
+<div id="msg"></div>
+<pre id="rep"></pre>
+<script>
+"use strict";
+const IT = (navigator.language || "").toLowerCase().startsWith("it");
+const TX = {
+  title: ["Bug report", "Segnalazione problemi"],
+  sub: ["Everything the pendant knows about itself: copy it or share it and send it to the developer. It stays between your phone and the pendant.", "Tutto quello che il ciondolo sa di sé: copialo o condividilo e mandalo allo sviluppatore. Resta tra il telefono e il ciondolo."],
+  open: ["Open", "Apri"], pin: ["PIN shown on the pendant", "PIN mostrato sul ciondolo"],
+  copy: ["Copy all", "Copia tutto"], share: ["Share", "Condividi"], save: ["Save file", "Salva file"],
+  now: ["Now", "Adesso"], saved: ["Crash %s", "Crash %s"],
+  loading: ["Loading…", "Caricamento…"], copied: ["Copied.", "Copiato."],
+  selected: ["Text selected: copy it from the menu.", "Testo selezionato: copialo dal menu."],
+  badpin: ["Wrong PIN: look at the pendant.", "PIN sbagliato: guarda il ciondolo."],
+  fail: ["The pendant does not answer: is the report screen still open?", "Il ciondolo non risponde: la schermata del report è ancora aperta?"],
+};
+const t = (k, a) => TX[k][IT ? 1 : 0].replace("%s", a);
+document.querySelectorAll("[data-t]").forEach(e => e.textContent = t(e.dataset.t));
+const $ = id => document.getElementById(id);
+$("pin").placeholder = t("pin");
+let key = new URLSearchParams(location.search).get("k") || "", text = "", name = "amulet-report.txt";
+
+async function load(f) {
+  $("rep").textContent = t("loading");
+  $("msg").textContent = "";
+  try {
+    const r = await fetch(f ? "/api/saved?k=" + key + "&f=" + encodeURIComponent(f) : "/api/report?k=" + key);
+    if (r.status == 403) { askPin(t("badpin")); return; }
+    text = await r.text();
+    name = f ? "amulet-" + f : "amulet-report.txt";
+    $("rep").textContent = text;
+    document.querySelectorAll("#which button").forEach(b => b.classList.toggle("sel", b.dataset.f == (f || "")));
+  } catch (e) { $("rep").textContent = t("fail"); }
+}
+
+async function list() {
+  const box = $("which");
+  box.innerHTML = "";
+  const now = document.createElement("button");
+  now.textContent = t("now");
+  now.dataset.f = "";
+  now.onclick = () => load("");
+  box.append(now);
+  try {
+    const l = await (await fetch("/api/saved?k=" + key)).json();
+    for (const f of l) {
+      const b = document.createElement("button");
+      b.textContent = t("saved", f.replace(/^r0*|\.txt$/g, ""));
+      b.dataset.f = f;
+      b.onclick = () => load(f);
+      box.append(b);
+    }
+  } catch (e) {}
+}
+
+function askPin(m) {
+  $("pinbox").style.display = "block";
+  $("rep").textContent = m || "";
+  $("pin").focus();
+}
+$("pingo").onclick = () => { key = $("pin").value.trim(); $("pinbox").style.display = "none"; start(); };
+
+$("copy").onclick = () => {
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(() => $("msg").textContent = t("copied"), select);
+  else select();
+};
+function select() {
+  const r = document.createRange();
+  r.selectNodeContents($("rep"));
+  const s = getSelection();
+  s.removeAllRanges();
+  s.addRange(r);
+  try { document.execCommand("copy"); $("msg").textContent = t("copied"); } catch (e) { $("msg").textContent = t("selected"); }
+}
+$("share").onclick = async () => {
+  // as a file when the phone can (the report is long), else as text
+  try {
+    const file = new File([text], name, {type: "text/plain"});
+    if (navigator.canShare && navigator.canShare({files: [file]})) await navigator.share({files: [file], title: name});
+    else if (navigator.share) await navigator.share({title: name, text});
+    else select();
+  } catch (e) {}
+};
+$("save").onclick = () => {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], {type: "text/plain"}));
+  a.download = name;
+  a.click();
+};
+
+function start() { list(); load(""); }
+if (key) start(); else askPin();
+</script>
+</body>
+</html>

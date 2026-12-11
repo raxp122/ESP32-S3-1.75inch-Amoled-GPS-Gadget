@@ -1,9 +1,10 @@
-// web.h - the device's web pages: media upload (PIN protected) and Wi-Fi setup.
+// web.h - the device's web pages: media upload (PIN protected), Wi-Fi setup and the bug
+// report (report.h; the PIN is in the address of its QR code).
 // Only running while the matching screen is open.
 #pragma once
 #include <stdbool.h>
 
-typedef enum { WEB_OFF = 0, WEB_UPLOAD, WEB_WIFI } web_mode_t;
+typedef enum { WEB_OFF = 0, WEB_UPLOAD, WEB_WIFI, WEB_DIAG } web_mode_t;
 
 void web_start(web_mode_t mode);
 void web_stop(void);

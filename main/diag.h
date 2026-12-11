@@ -26,3 +26,7 @@ void diag_beat(void);                 // the LVGL loop is alive
 void diag_last(char *buf, size_t n);
 const char *diag_last_screen(void);
 bool diag_last_hang(void);            // the last restart was the hang check
+bool diag_last_abnormal(void);        // a crash, a hang, a watchdog or a voltage drop
+// the log lines of the run before (NULL after a power on) and a copy of this run's lines
+const char *diag_prev_log(size_t *len);
+size_t diag_log_copy(char *out, size_t n);

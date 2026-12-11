@@ -16,6 +16,10 @@ void        gps_start(void);
 void        gps_stop(void);
 // called from the GPS task after every reading (about once a second)
 void        gps_set_listener(void (*cb)(const gps_info_t *info));
+// is there a GPS? HW_FOUND_* (core.h): what this run has seen. gps_detect() wakes the module
+// for a moment to ask it (about a second; nothing done while an app has the GPS on)
+int         gps_found(void);
+int         gps_detect(void);
 gps_state_t gps_state(void);
 // start commands sent to the receiver since gps_start(), and module resets (diagnostics)
 uint32_t    gps_wakes(uint32_t *resets);

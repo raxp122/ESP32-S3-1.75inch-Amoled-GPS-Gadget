@@ -16,6 +16,8 @@
 #include "timers.h"
 #include "trail.h"
 #include "diag.h"
+#include "hw.h"
+#include "report.h"
 #include "ui.h"
 #include "wifi_mgr.h"
 
@@ -44,6 +46,7 @@ void app_main(void)
     audio_init();         // speaker amplifier off until a sound plays
     timers_init();        // the saved (named) timers
     sd_mount();
+    report_save_boot();   // after a crash: its record and log to the microSD
     trail_init();         // also clears the vector maps of earlier versions
     media_scan();
 
@@ -59,5 +62,6 @@ void app_main(void)
     wifi_mgr_init();
     ota_mark_valid();     // we got here: the firmware works, no rollback
     ota_auto_start();
+    hw_init();            // is there a GPS? (checked in the background)
     ESP_LOGI(TAG, "AmuletOS %s ready", ota_current());
 }

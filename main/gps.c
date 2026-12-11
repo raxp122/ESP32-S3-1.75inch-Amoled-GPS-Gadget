@@ -28,7 +28,9 @@ static volatile uint32_t n_reads, n_empty, n_err, last_err;   // diagnostics for
 static volatile int last_code;
 static char last_rmc[48], last_gsv[48], last_ack[48];   // raw sentences for the details page
 static int last_cmd_err;                    // the last command written to the module (0 = sent)
-static int users;                           // gps_start() calls not yet stopped
+static volatile int users;                  // gps_start() calls not yet stopped
+static volatile bool detecting;             // gps_detect() has the module
+static volatile int found = HW_FOUND_UNKNOWN;   // what the probes said in this run
 static void (*listener)(const gps_info_t *);   // told every new reading (the trail recorder)
 static esp_timer_handle_t standby_timer;    // the end of the standby: back into reset
 #define STANDBY_MIN 30                      // the GNSS sleeps this long, remembering the sky
@@ -152,8 +154,10 @@ static void task(void *arg)
 {
     board_gps_enable(true);
     board_imu_gyro(true);
-    bool found = probe();
-    if (!found) {
+    bool found_now = probe();
+    if (found_now) found = HW_FOUND_YES;
+    else if (want) found = HW_FOUND_NO;   // not when the app closed before the module could answer
+    if (!found_now) {
         ESP_LOGW(TAG, "LC76G not answering (not a -G board?)");
         state = GPS_ABSENT;
     } else {
@@ -183,7 +187,7 @@ static void task(void *arg)
             xSemaphoreGive(mtx);
         }
         last_imu = now;
-        if (found && now - last_nmea > 1000000) {
+        if (found_now && now - last_nmea > 1000000) {
             last_nmea = now;
             int n = board_gps_read(text, sizeof(text));   // ~200 ms, the gyroscope waits meanwhile
             n_reads++;
@@ -243,7 +247,7 @@ static void task(void *arg)
         vTaskDelay(pdMS_TO_TICKS(IMU_MS));
     }
     board_imu_gyro(false);
-    if (found) {
+    if (found_now) {
         // the receiver off but the module powered: it keeps the satellites for a quick start
         cmd("PAIR003");
         stop_us = esp_timer_get_time();
@@ -267,8 +271,9 @@ static void task(void *arg)
 void gps_start(void)
 {
     if (!mtx) mtx = xSemaphoreCreateMutex();
-    if (users++ > 0) return;   // already on for someone else
-    while (state != GPS_OFF) vTaskDelay(pdMS_TO_TICKS(20));   // a previous stop still finishing
+    if (__atomic_fetch_add(&users, 1, __ATOMIC_SEQ_CST) > 0) return;   // already on for someone else
+    // a previous stop still finishing, or the start-up check holding the module
+    while (state != GPS_OFF || __atomic_load_n(&detecting, __ATOMIC_SEQ_CST)) vTaskDelay(pdMS_TO_TICKS(20));
     n_reads = n_empty = n_err = last_err = n_wakes = n_resets = 0;
     last_rmc[0] = last_gsv[0] = last_ack[0] = 0;
     if (standby_timer) esp_timer_stop(standby_timer);
@@ -283,7 +288,30 @@ void gps_start(void)
 
 void gps_stop(void)
 {
-    if (users > 0 && --users == 0) want = false;
+    if (users > 0 && __atomic_sub_fetch(&users, 1, __ATOMIC_SEQ_CST) == 0) want = false;
+}
+
+int gps_found(void) { return found; }
+
+int gps_detect(void)
+{
+    if (found != HW_FOUND_UNKNOWN) return found;
+    // the module only while nobody else has it: "detecting" first, then the check, so that a
+    // gps_start() either is seen here or waits for the end
+    __atomic_store_n(&detecting, true, __ATOMIC_SEQ_CST);
+    if (__atomic_load_n(&users, __ATOMIC_SEQ_CST) == 0 && state == GPS_OFF) {
+        board_gps_enable(true);
+        bool ok = false;
+        for (int i = 0; i < 10 && !ok; i++) {   // it needs a moment after reset
+            vTaskDelay(pdMS_TO_TICKS(100));
+            ok = board_gps_probe();
+        }
+        board_gps_enable(false);
+        found = ok ? HW_FOUND_YES : HW_FOUND_NO;
+        ESP_LOGI(TAG, "LC76G %s", ok ? "found" : "not found");
+    }
+    __atomic_store_n(&detecting, false, __ATOMIC_SEQ_CST);
+    return found;
 }
 
 void gps_set_listener(void (*cb)(const gps_info_t *info)) { listener = cb; }

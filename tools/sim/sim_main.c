@@ -502,22 +502,49 @@ int main(int argc, char **argv)
     // Info: the last restart, a crash during a download
     ui_push(&scr_info, NULL);
     run(300);
-    for (int i = 0; i < 12; i++) ev(EV_DIAL_CW, 400, 200);
+    for (int i = 0; i < 9; i++) ev(EV_DIAL_CW, 400, 200);   // Last restart (the report comes after it)
+    run(300);
     shot("60_info_restart");
-    ev(EV_TAP, SCR_C, SCR_C);
+    ev(EV_TAP, SCR_C, SCR_C);   // the bug report page on the phone
     run(300);
-    shot("76_info_restart_qr");
-    ev(EV_TAP, SCR_C, SCR_C);
-    run(300);
-    shot("77_info_restart_qr_2");
-    ev(EV_TAP, SCR_C, SCR_C);
-    run(300);
-    shot("78_info_restart_qr_3");
-    ev(EV_TAP, SCR_C, SCR_C);
-    run(300);
-    ev(EV_TAP, SCR_C, SCR_C);
-    run(300);
+    shot("76_report");
     ev(EV_BOOT_CLICK, 0, 0);
+    ev(EV_DIAL_CW, 400, 200);
+    run(400);
+    shot("77_info_report");
+    ev(EV_BOOT_CLICK, 0, 0);
+
+    // Settings > System > Hardware
+    ui_push(&scr_settings, NULL);
+    run(300);
+    for (int i = 0; i < 12; i++) ev(EV_DIAL_CW, 400, 200);   // System, the last one
+    ev(EV_TAP, SCR_C, SCR_C);
+    run(300);
+    ev(EV_DIAL_CW, 400, 200);
+    shot("78_settings_hardware");
+    ev(EV_TAP, SCR_C, SCR_C);
+    run(300);
+    ev(EV_DIAL_CW, 400, 200);
+    shot("79_hardware_gps");
+    ev(EV_BOOT_CLICK, 0, 0);
+    ev(EV_BOOT_CLICK, 0, 0);
+    ev(EV_BOOT_CLICK, 0, 0);
+
+    // a pendant without speaker and GPS: Timer, Morse and Trail leave the ring
+    g_set.hw_no_speaker = 1;
+    g_set.hw_gps = HW_GPS_NO;
+    ui_home();
+    run(500);
+    for (int i = 0; i < 4; i++) ev(EV_DIAL_CW, 400, 200);
+    run(400);
+    shot("80_home_no_speaker_gps");
+    if (home_app_count() != A_COUNT - 3) printf("FAIL: %d apps in the ring without speaker and GPS (want %d)\n", home_app_count(), A_COUNT - 3);
+    g_set.hw_gps = HW_GPS_AUTO;   // automatic, GPS found: only the sound apps go
+    if (home_app_count() != A_COUNT - 2) printf("FAIL: %d apps in the ring without speaker (want %d)\n", home_app_count(), A_COUNT - 2);
+    g_set.hw_no_speaker = 0;
+    g_set.hw_gps = HW_GPS_AUTO;
+    ui_home();
+    run(500);
 
     // battery under the power-off threshold: the 30 s warning
     g_set.battery_off_pct = 20;

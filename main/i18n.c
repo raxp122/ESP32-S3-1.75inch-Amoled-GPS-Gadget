@@ -338,6 +338,17 @@ static const char *const tab[S_COUNT][LANG_COUNT] = {
     [S_MO_LESSON_V] = {"Lezione %d · %s", "Lesson %d · %s"},
     [S_MO_FREE_V] = {"Batti e lo traduco", "Send and I read it"},
     [S_MO_TEXT_V] = {"Scrivi e lo suono", "Type and I play it"},
+    [S_REPORT] = {"Segnala un problema", "Report a problem"},
+    [S_REPORT_SAVED] = {"%d crash salvati", "%d crashes saved"},
+    [S_REPORT_OPEN] = {"Apri sul telefono", "Open on the phone"},
+    [S_HARDWARE] = {"Hardware", "Hardware"},
+    [S_SPEAKER] = {"Altoparlante", "Speaker"},
+    [S_YES] = {"S\xC3\xAC", "Yes"},
+    [S_NO] = {"No", "No"},
+    [S_HW_AUTO] = {"Automatico", "Automatic"},
+    [S_HW_AUTO_FOUND] = {"Auto \xC2\xB7 trovato", "Auto \xC2\xB7 found"},
+    [S_HW_AUTO_NONE] = {"Auto \xC2\xB7 assente", "Auto \xC2\xB7 not found"},
+    [S_HW_SUM] = {"Altoparlante %s \xC2\xB7 GPS %s", "Speaker %s \xC2\xB7 GPS %s"},
 };
 
 const char *T(int id)

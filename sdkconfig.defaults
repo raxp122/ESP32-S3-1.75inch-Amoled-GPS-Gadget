@@ -55,3 +55,7 @@ CONFIG_ESP_WIFI_RX_BA_WIN=16
 # A busy loop that starves the idle task restarts (with a record, diag.c) instead of freezing
 CONFIG_ESP_TASK_WDT_PANIC=y
 CONFIG_ESP_TASK_WDT_TIMEOUT_S=10
+
+# Bug reports (report.c): the log lines survive a restart in PSRAM, and the task list
+CONFIG_SPIRAM_ALLOW_NOINIT_SEG_EXTERNAL_MEMORY=y
+CONFIG_FREERTOS_USE_TRACE_FACILITY=y

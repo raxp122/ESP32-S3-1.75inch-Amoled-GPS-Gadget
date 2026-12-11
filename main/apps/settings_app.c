@@ -5,6 +5,7 @@
 #include "power.h"
 #include "settings.h"
 #include "wifi_mgr.h"
+#include "hw.h"
 #include <stdio.h>
 #include "esp_system.h"
 
@@ -218,13 +219,39 @@ static void s_reset(void)
     ui_rebuild();
 }
 
+/* ---------------- Hardware ---------------- */
+// what is wired to this pendant: apps that need a missing part leave the home ring
+
+static void v_speaker(char *b, int n) { snprintf(b, n, "%s", T(g_set.hw_no_speaker ? S_NO : S_YES)); }
+static void s_speaker(void) { g_set.hw_no_speaker = !g_set.hw_no_speaker; settings_mark(); }
+static void v_gps(char *b, int n)
+{
+    int f = hw_gps_found();
+    if (g_set.hw_gps == HW_GPS_YES) snprintf(b, n, "%s", T(S_YES));
+    else if (g_set.hw_gps == HW_GPS_NO) snprintf(b, n, "%s", T(S_NO));
+    else snprintf(b, n, "%s", T(f == HW_FOUND_YES ? S_HW_AUTO_FOUND : f == HW_FOUND_NO ? S_HW_AUTO_NONE : S_HW_AUTO));
+}
+static void a_gps(int d) { g_set.hw_gps = (uint8_t)((g_set.hw_gps + d + 3) % 3); settings_mark(); }
+static void v_hw(char *b, int n)
+{
+    int p = hw_now();
+    snprintf(b, n, T(S_HW_SUM), T(p & HW_SPEAKER ? S_YES : S_NO), T(p & HW_GPS ? S_YES : S_NO));
+}
+
+static const menu_item_t hw_items[] = {
+    {IC_SLIDERS, S_SPEAKER, NULL, v_speaker, s_speaker},
+    {IC_SATELLITE, S_GPS, NULL, v_gps, NULL, a_gps},
+};
+static menu_t hw_menu = {S_HARDWARE, hw_items, 2, 0};
+
 static const menu_item_t sys_items[] = {
     {IC_INFO, S_APP_INFO, NULL, NULL, NULL, NULL, &scr_info},
+    {IC_CHIP, S_HARDWARE, NULL, v_hw, NULL, NULL, &scr_menu, &hw_menu},
     {IC_REFRESH, S_RESTART, NULL, NULL, s_restart, .confirm = true},
     {IC_POWER, S_POWER_OFF, NULL, NULL, s_off, .confirm = true},
     {IC_TRASH, S_RESET, NULL, NULL, s_reset, .confirm = true},
 };
-static menu_t sys_menu = {S_SET_SYSTEM, sys_items, 4, 0};
+static menu_t sys_menu = {S_SET_SYSTEM, sys_items, sizeof(sys_items) / sizeof(sys_items[0]), 0};
 
 /* ---------------- top level ---------------- */
 
