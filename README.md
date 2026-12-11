@@ -144,9 +144,10 @@ any app, Settings by default (Settings › Screen › Shortcut at the bottom).
 - **Info**: battery, power, microSD, network, firmware, memory, last restart, bug report. The
   last restart says why (power on, switched off by battery / button / menu, crash, hang, voltage
   drop) and, after a crash or a hang, which screen was open. A tap on it (or on **Report a
-  problem**) opens the **bug report** page on the phone: the pendant shows a QR code (on the
-  home Wi-Fi, or through its own hotspot like Upload) and the page shows everything as text,
-  with Copy all, Share (as a file) and Save file:
+  problem**) opens the **bug report** page on the phone, always through the pendant's own
+  hotspot (it works wherever the phone is, and when the Wi-Fi itself is the problem): the QR
+  code joins the hotspot and the page opens by itself, showing everything as text with Copy
+  all, Share (as a file) and Save file; then go back to your usual Wi-Fi to send it:
   - version and build, uptime and why the last start happened;
   - the record of the last restart: the screens before, uptime, the last input, the backtraces
     of both cores (16 and 6 return addresses), the exception registers, the crashed task's TCB
@@ -159,7 +160,7 @@ any app, Settings by default (Settings › Screen › Shortcut at the bottom).
     drop the next start writes the record and the log to the microSD (`/amulet/.diag`, the
     last 10).
 
-  The PIN is in the address of the QR code; a page opened another way asks for it. Crash
+  The PIN is added for phones on the hotspot; a page opened another way asks for it. Crash
   addresses are decoded with the `amulet.elf` of the release:
   `xtensa-esp32s3-elf-addr2line -pfiaCe amulet.elf <addresses>`. A stuck interface (no LVGL
   loop for 45 s) restarts the pendant instead of leaving it frozen.

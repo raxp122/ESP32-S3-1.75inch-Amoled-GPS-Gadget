@@ -23,6 +23,7 @@ input{width:100%;padding:13px;border-radius:12px;border:1px solid var(--line);ba
 <body>
 <h1 data-t="title"></h1>
 <p data-t="sub"></p>
+<p id="ap" data-t="ap" style="display:none;color:var(--acc)"></p>
 <div id="pinbox"><input id="pin" inputmode="numeric" maxlength="4" autocomplete="off"><button class="go" id="pingo" data-t="open"></button></div>
 <div class="row" id="which"></div>
 <div class="row">
@@ -44,12 +45,14 @@ const TX = {
   loading: ["Loading…", "Caricamento…"], copied: ["Copied.", "Copiato."],
   selected: ["Text selected: copy it from the menu.", "Testo selezionato: copialo dal menu."],
   badpin: ["Wrong PIN: look at the pendant.", "PIN sbagliato: guarda il ciondolo."],
+  ap: ["You are on the pendant's own Wi-Fi (no internet): copy or save the report, then go back to your usual Wi-Fi to send it.", "Sei sulla rete del ciondolo (senza internet): copia o salva il report, poi torna alla tua rete Wi-Fi per inviarlo."],
   fail: ["The pendant does not answer: is the report screen still open?", "Il ciondolo non risponde: la schermata del report è ancora aperta?"],
 };
 const t = (k, a) => TX[k][IT ? 1 : 0].replace("%s", a);
 document.querySelectorAll("[data-t]").forEach(e => e.textContent = t(e.dataset.t));
 const $ = id => document.getElementById(id);
 $("pin").placeholder = t("pin");
+if (location.hostname == "192.168.4.1") $("ap").style.display = "block";
 let key = new URLSearchParams(location.search).get("k") || "", text = "", name = "amulet-report.txt";
 
 async function load(f) {
