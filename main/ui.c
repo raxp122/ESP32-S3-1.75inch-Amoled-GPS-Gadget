@@ -28,6 +28,7 @@ static struct { const screen_t *s; void *arg; } stack[STACK_MAX];
 static int depth;
 static bool closing, off, locked, swallow;
 static int bright_override = -1;
+static bool game_dim;           // a game screen dimmed itself (SCR_GAME)
 
 static lv_obj_t *status_lbl, *toast_box, *toast_lbl, *hold_box, *hold_arc, *hold_icon, *hold_lbl;
 static uint32_t toast_until;
@@ -283,6 +284,7 @@ void ui_wake(void)
     off = false;
     diag_flag(DIAG_SCREEN_OFF, false);
     locked = false;
+    if (game_dim) { game_dim = false; bright_override = -1; }   // back to full brightness at once
     input_mark_activity();
     power_motion_reset();
     touch_policy();
@@ -464,7 +466,7 @@ static void power_policy(void)
     int64_t now = esp_timer_get_time();
     if (!off) off_since_us = 0;
     else if (!off_since_us) off_since_us = now;
-    bool ambient = ui_clock_ambient();
+    bool ambient = ui_clock_ambient() || game_dim;
     input_set_poll_ms(off ? 60 : (ambient || (s && (s->flags & SCR_NO_TOUCH))) ? 30 : 12);
     lv_timer_set_period(hold_timer, off ? 120 : 40);
     // locked with PWR: only PWR can wake it (handled by the input task), so the housekeeping
@@ -475,7 +477,35 @@ static void power_policy(void)
     bool idle_off = off && now - off_since_us > 60LL * 1000 * 1000;
     // with the GPS on (Map) the Wi-Fi radio, millimetres away, would drown the satellites
     // a download (maps, app packs) goes on in the background with the screen off
-    wifi_mgr_set_suspend((g_set.wifi_save && !downloading() && (pendant || idle_off || ambient)) || gps_state() != GPS_OFF);
+    bool game = s && (s->flags & SCR_GAME);
+    wifi_mgr_set_suspend((g_set.wifi_save && !downloading() && (pendant || game || idle_off || ambient)) || gps_state() != GPS_OFF);
+}
+
+// a game screen (the dice): never locked while played. Dimmed after a short pause, off after
+// the dice setting (a touch wakes it, without PWR), locked after a long time off so the touch
+// controller can rest too.
+static void game_policy(const screen_t *s)
+{
+    bool game = s && (s->flags & SCR_GAME);
+    if (!game) {
+        if (game_dim) { game_dim = false; ui_brightness_override(-1); }
+        return;
+    }
+    if (off) {
+        if (!locked && off_since_us && esp_timer_get_time() - off_since_us > GAME_LOCK_MS * 1000LL) {
+            locked = true;
+            touch_policy();
+        }
+        return;
+    }
+    int st = game_screen_state(input_idle_ms(), GAME_DIM_MS, game_off_ms(g_set.dice_off_min));
+    if (st == GAME_OFF) { ui_screen_off(false); return; }
+    bool dim = st == GAME_DIM;
+    if (dim != game_dim) {
+        game_dim = dim;
+        int b = g_set.brightness / 4;
+        ui_brightness_override(dim ? (b < 5 ? 5 : b) : -1);
+    }
 }
 
 static void tick_cb(lv_timer_t *t)
@@ -493,8 +523,9 @@ static void tick_cb(lv_timer_t *t)
     s = ui_current();
     if (s && s->tick) s->tick();
     status_update();
-    // menus: off after the idle time (pendant mode has its own rules)
-    if (!off && s && !(s->flags & SCR_NO_SLEEP) && !ui_clock_keeps_on() && g_set.sleep_s && !downloading() &&
+    game_policy(s);
+    // menus: off after the idle time (pendant mode and games have their own rules)
+    if (!off && s && !(s->flags & (SCR_NO_SLEEP | SCR_GAME)) && !ui_clock_keeps_on() && g_set.sleep_s && !downloading() &&
         input_idle_ms() > g_set.sleep_s * 1000u)
         ui_screen_off(false);
 }
@@ -509,5 +540,5 @@ void ui_init(void)
     input_init(on_event);
     tick_timer = lv_timer_create(tick_cb, 200, NULL);
     hold_timer = lv_timer_create(hold_cb, 40, NULL);
-    ui_push(&scr_home, NULL);
+    ui_push(&SCR_ROOT, NULL);
 }

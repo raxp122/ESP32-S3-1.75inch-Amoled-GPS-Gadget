@@ -15,6 +15,10 @@ over-the-air updates from the GitHub releases.
 
 *Screenshots from the simulator (`tools/sim`), outside the circle there is no screen.*
 
+**Two firmwares from the same code**: *AmuletOS* (every app) and *AmuletDice* (only the dice,
+straight at power on, built for battery life: see [AmuletDice](#amuletdice-only-the-dice)). The
+web installer lets you pick one; each updates itself from its own release file.
+
 ## Hardware
 
 - [Waveshare ESP32-S3-Touch-AMOLED-1.75](https://www.waveshare.com/esp32-s3-touch-amoled-1.75.htm)
@@ -39,13 +43,15 @@ on or off. Apps that only use them sometimes stay, without sound or position.
 ### First time: over USB
 
 1. **Web installer** (Chrome or Edge on a computer): open the GitHub Pages site of this
-   repository, connect the board by USB and press *Connect & install*. The site is published by
+   repository, choose *AmuletOS* or *AmuletDice*, connect the board by USB and press *Connect & install*. The site is published by
    the CI at every push to `main` (once: *Settings › Pages › Source = GitHub Actions*).
 2. **Or esptool**, with `amulet.bin` from the [latest release](https://github.com/raxp122/ESP32-S3-1.75inch-Amoled-GPS-Gadget/releases/latest):
 
    ```bash
    esptool.py --chip esp32s3 write_flash 0x0 amulet.bin
    ```
+
+   (`amulet-dice.bin` for AmuletDice.)
 
 If the computer does not see the board: another USB cable (many only charge), or hold BOOT while
 plugging it in.
@@ -315,19 +321,29 @@ downloaded again. Format: `main/core.h`.
 | Swipe right / left, or tap a die on the lower edge | next / previous die: d4, d6, d8, d10, d12, d20, d100 |
 | Bezel | more / fewer dice (1 to 20); in Daggerheart the modifier |
 | Swipe up / down | roll mode: normal, advantage, disadvantage (d20: roll twice, keep the higher / lower), Daggerheart, Daggerheart +d6, Daggerheart -d6 |
-| Long press | options |
-| BOOT | back to the home screen |
+| Long press, or three quick taps | options |
+| Tap the last results (left edge) | history |
+| BOOT | back to the home screen (AmuletDice: the options) |
 
 **Daggerheart**: the duality roll, two d12 for Hope (left, gold) and Fear (right, violet).
 The total says *with Hope* or *with Fear* after the higher die; doubles are a **critical**.
 Advantage adds a d6, disadvantage takes one away; the modifier counts too.
 
+The battery sits on the top of the rim (red from 20 %, green while charging) and the last four
+results on the left arc, newest at the top. The screen of the dice does not lock while you play:
+it dims after 20 s without a touch and goes off after 5 minutes (options › *Dice screen off*:
+2, 5, 10, 30 min or never), and a touch wakes it without PWR; after 10 minutes off it locks so
+the touch controller can rest too. PWR still locks it at once.
+
 A natural 20 turns gold, a natural 1 red. With several dice (or advantage) the single dice are
 listed under the total, discarded ones in brackets; from 7 values on the die outline makes room
 and they are shown in rows across the screen. Options: number of dice, modifier (−20 to
-+30), roll mode, **saved rolls** (up to 6, e.g. "8d6" for a fireball), **ability scores**
-(4d6 drop the lowest, six times, with the D&D modifiers; tap to roll again), **history** of the
-last 30 rolls, **roll statistics**, shake to roll on/off. Rolls use the ESP32's hardware random
++30), roll mode, **saved rolls** (a list of up to 24 rolls with a name typed on the keyboard,
+e.g. "Fireball" for 8d6: tap one to roll it, rename it, give it the current roll, move it up or
+down, delete it), **ability scores** (4d6 drop the lowest, six times, with the D&D modifiers;
+tap to roll again), **history** of the last 30 rolls (kept across restarts), **roll
+statistics**, shake to roll on/off. The unnamed saved rolls of earlier versions move into the
+list by themselves. Rolls use the ESP32's hardware random
 generator without modulo bias.
 
 **Roll statistics** count every die ever rolled (dropped ones too), per type, in the NVS. Each die
@@ -336,6 +352,25 @@ expected line, with a chi-square verdict (fair / uneven / too few rolls, at leas
 **Luck** (0-100) is where all the rolls together sit on the normal curve: 50 is exactly average,
 84 one standard deviation above. With a microSD, every roll is also appended to
 `/amulet/dice/rolls.csv` (time, dice, values, total).
+
+### AmuletDice: only the dice
+
+A second firmware built from the same code (`-DAMULET_DICE=1`, project `amuletdice`): the dice
+screen is the first and only one, with everything above. AmuletDice skips the media scan, the
+timers and the GPS probe, and keeps the Wi-Fi asleep while the dice are on screen.
+
+| Button / gesture | Action |
+|---|---|
+| PWR tap | lock / unlock the screen |
+| PWR held 8 s | power off (the ring fills up, then the goodbye screen) |
+| BOOT, long press or three quick taps | options (saved rolls, history, statistics… and **Settings**: screen, battery, language, Wi-Fi, updates, system) |
+| BOOT held | back to the dice from any menu |
+
+On its first start (also over an AmuletOS installation) the battery guard is set to **20 %**: under
+it, without a charger, the pendant warns and switches off after 30 s (Settings › Battery). OTA
+updates come from `amulet-dice-app.bin` of the same release; AmuletOS and AmuletDice never
+update into each other (different project names), the web installer switches between them and
+the settings stay.
 
 ## Battery
 
@@ -402,6 +437,16 @@ idf.py set-target esp32s3 && idf.py build
 
 ```bash
 idf.py -p /dev/ttyACM0 flash monitor
+```
+
+AmuletDice, in its own build folder:
+
+```bash
+idf.py -B build-dice -DAMULET_DICE=1 -DSDKCONFIG=build-dice/sdkconfig set-target esp32s3
+```
+
+```bash
+idf.py -B build-dice -DAMULET_DICE=1 -DSDKCONFIG=build-dice/sdkconfig build
 ```
 
 Flashing from `idf.py` writes the partition table and the app; the settings (NVS at the end of

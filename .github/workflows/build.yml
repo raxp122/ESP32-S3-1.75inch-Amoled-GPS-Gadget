@@ -1,9 +1,10 @@
 name: Build
 
-# Builds the firmware on every push and pull request. A push to main also publishes:
-#   - a GitHub release (version.json + amulet-app.bin): the pendant updates itself from it (OTA),
-#     plus the asset packs of the apps (*.amp) the pendant downloads onto the microSD
-#   - the web installer on GitHub Pages (first flash over USB from the browser)
+# Builds the two firmwares on every push and pull request: AmuletOS (every app) and AmuletDice
+# (only the dice, -DAMULET_DICE=1). A push to main also publishes:
+#   - a GitHub release (version.json + amulet-app.bin / amulet-dice-app.bin): each pendant updates
+#     itself from its own file (OTA), plus the asset packs of the apps (*.amp) for the microSD
+#   - the web installer on GitHub Pages (first flash over USB from the browser, either firmware)
 on:
   push:
     branches: ["**"]
@@ -41,7 +42,7 @@ jobs:
       - name: Components (LVGL, esp_new_jpeg)
         run: sh tools/fetch_deps.sh
 
-      - name: Build (ESP-IDF 5.4.2) and merge the USB image
+      - name: Build (ESP-IDF 5.4.2) and merge the USB images
         uses: espressif/esp-idf-ci-action@v1
         with:
           esp_idf_version: v5.4.2
@@ -54,13 +55,23 @@ jobs:
             0x0 build/bootloader/bootloader.bin
             0x8000 build/partition_table/partition-table.bin
             0xf000 build/ota_data_initial.bin
-            0x20000 build/amuletos.bin
+            0x20000 build/amuletos.bin &&
+            idf.py -B build-dice -DAMULET_DICE=1 -DSDKCONFIG=build-dice/sdkconfig set-target esp32s3 &&
+            idf.py -B build-dice -DAMULET_DICE=1 -DSDKCONFIG=build-dice/sdkconfig build &&
+            esptool.py --chip esp32s3 merge_bin -o amulet-dice.bin
+            --flash_mode dio --flash_size 16MB
+            0x0 build-dice/bootloader/bootloader.bin
+            0x8000 build-dice/partition_table/partition-table.bin
+            0xf000 build-dice/ota_data_initial.bin
+            0x20000 build-dice/amuletdice.bin
 
       - name: Release files
         run: |
-          sudo chown -R "$(id -u)" build . || true
+          sudo chown -R "$(id -u)" build build-dice . || true
           cp build/amuletos.bin amulet-app.bin
           cp build/amuletos.elf amulet.elf   # decodes the crash addresses of Info › Last restart
+          cp build-dice/amuletdice.bin amulet-dice-app.bin
+          cp build-dice/amuletdice.elf amulet-dice.elf
           echo "{\"version\":\"${{ steps.ver.outputs.v }}\"}" > version.json
 
       - uses: actions/upload-artifact@v4
@@ -70,6 +81,8 @@ jobs:
           path: |
             amulet.bin
             amulet-app.bin
+            amulet-dice.bin
+            amulet-dice-app.bin
             version.json
             packs/*.amp
 
@@ -87,6 +100,7 @@ jobs:
             - **On the pendant (OTA):** Settings › Updates › Firmware.
             - **USB, first install:** the web installer (GitHub Pages of this repository), or `amulet.bin` at `0x0`.
             - **USB, app only:** `amulet-app.bin` at `0x20000`.
+            - **AmuletDice** (only the dice): `amulet-dice.bin` at `0x0` (or pick it in the web installer); `amulet-dice-app.bin` is its OTA / app-only file.
             - **App files** (`*.amp`): the pendant downloads them by itself onto the microSD the first time an app needs them.
 
             Settings live at the end of the flash and media on the microSD: none of these files erase them.
@@ -94,6 +108,9 @@ jobs:
             amulet.bin
             amulet-app.bin
             amulet.elf
+            amulet-dice.bin
+            amulet-dice-app.bin
+            amulet-dice.elf
             version.json
             packs/*.amp
 
@@ -101,9 +118,10 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
           mkdir -p site
-          cp amulet.bin site/
+          cp amulet.bin amulet-dice.bin site/
           sed "s/__VERSION__/${{ steps.ver.outputs.v }}/g" web/index.html > site/index.html
           sed "s/__VERSION__/${{ steps.ver.outputs.v }}/g" web/manifest.json > site/manifest.json
+          sed "s/__VERSION__/${{ steps.ver.outputs.v }}/g" web/manifest-dice.json > site/manifest-dice.json
 
       - uses: actions/upload-pages-artifact@v3
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'

@@ -20,6 +20,12 @@ p,li{color:#d8d3c8}
 button{font:600 1rem system-ui;padding:.85rem 1.3rem;border-radius:14px;border:0;background:var(--acc);color:#1a1405;cursor:pointer}
 .bad{color:var(--warn);font-weight:600}
 a{color:var(--acc)}
+.pick{display:grid;gap:.7rem;margin:.6rem 0 0}
+.pick label{display:flex;gap:.8rem;align-items:flex-start;padding:.85rem 1rem;border:1px solid var(--line);border-radius:14px;cursor:pointer}
+.pick label:has(input:checked){border-color:var(--acc);background:#1d1b17}
+.pick input{accent-color:var(--acc);margin-top:.35rem}
+.pick b{display:block}
+.pick span{color:var(--dim);font-size:.92rem}
 </style>
 </head>
 <body>
@@ -30,11 +36,24 @@ a{color:var(--acc)}
     firmware over USB the first time; after that the pendant updates itself over Wi-Fi.</p>
 
   <div class="card">
-    <h2>1 · Install</h2>
+    <h2>1 · Choose the firmware</h2>
+    <div class="pick">
+      <label><input type="radio" name="fw" value="manifest.json" data-name="AmuletOS" checked>
+        <div><b>AmuletOS</b><span>Every app: pendant (photos, GIFs, videos), clock, calendar, dice, tarot,
+          timers, Morse, trail (GPS version)…</span></div></label>
+      <label><input type="radio" name="fw" value="manifest-dice.json" data-name="AmuletDice">
+        <div><b>AmuletDice</b><span>Only the dice, straight at power on: saved rolls with a name, history,
+          statistics, Daggerheart. Built for the longest battery life; no microSD needed.</span></div></label>
+    </div>
+    <p class="note">You can switch later: install the other one from this page (settings are kept).</p>
+  </div>
+
+  <div class="card">
+    <h2>2 · Install</h2>
     <p>Use desktop <b>Chrome</b> or <b>Edge</b>. Connect the board with a USB data cable, press the
       button and pick the board's serial port ("USB JTAG/serial debug unit").</p>
-    <esp-web-install-button manifest="manifest.json?v=__VERSION__">
-      <button slot="activate">Connect &amp; install AmuletOS</button>
+    <esp-web-install-button id="inst" manifest="manifest.json?v=__VERSION__">
+      <button slot="activate" id="go">Connect &amp; install AmuletOS</button>
       <span slot="unsupported" class="bad">This browser cannot talk to USB devices: use desktop Chrome or Edge.</span>
       <span slot="not-allowed" class="bad">This page needs HTTPS.</span>
     </esp-web-install-button>
@@ -44,8 +63,8 @@ a{color:var(--acc)}
       show up, hold <b>BOOT</b>, press and release <b>PWR</b> (or plug the cable in), release BOOT.</p>
   </div>
 
-  <div class="card">
-    <h2>2 · First start</h2>
+  <div class="card" id="start-os">
+    <h2>3 · First start</h2>
     <ol>
       <li>Insert a microSD card formatted <b>FAT32</b>.</li>
       <li>On the pendant: Settings › Wi-Fi › <b>From your phone</b>, scan the QR code and pick your network.</li>
@@ -54,8 +73,33 @@ a{color:var(--acc)}
       <li>Press <b>BOOT</b> on the home screen to wear it: pendant mode.</li>
     </ol>
   </div>
+
+  <div class="card" id="start-dice" hidden>
+    <h2>3 · First start</h2>
+    <ol>
+      <li>The dice are on screen right away: <b>tap</b> (or shake) to roll, swipe left / right for the die,
+        turn the bezel for how many dice, swipe up / down for advantage, disadvantage and Daggerheart.</li>
+      <li><b>BOOT</b>, a long press or <b>three quick taps</b> open the options: saved rolls, history,
+        statistics, settings (Wi-Fi and updates included).</li>
+      <li><b>PWR</b>: a tap locks and unlocks the screen, held 8 s it switches off.</li>
+      <li>While you play the screen dims after 20 s and goes off after 5 min (a touch wakes it, no unlock).
+        Under 20 % battery it warns you and switches off to protect the cell.</li>
+    </ol>
+  </div>
   <p class="note"><a href="https://github.com/raxp122/ESP32-S3-1.75inch-Amoled-GPS-Gadget">Source code, guide and changelog on GitHub</a></p>
 </div>
 <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js"></script>
+<script>
+// the firmware picked: the install button takes its manifest, the first-start notes follow
+for (const r of document.querySelectorAll('input[name=fw]')) r.addEventListener('change', () => {
+  const inst = document.getElementById('inst'), m = r.value + '?v=__VERSION__';
+  inst.setAttribute('manifest', m);
+  inst.manifest = m;   // the button reads the property first
+  document.getElementById('go').textContent = 'Connect & install ' + r.dataset.name;
+  const dice = r.value.includes('dice');
+  document.getElementById('start-os').hidden = dice;
+  document.getElementById('start-dice').hidden = !dice;
+});
+</script>
 </body>
 </html>

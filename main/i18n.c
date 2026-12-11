@@ -349,6 +349,18 @@ static const char *const tab[S_COUNT][LANG_COUNT] = {
     [S_HW_AUTO_FOUND] = {"Auto \xC2\xB7 trovato", "Auto \xC2\xB7 found"},
     [S_HW_AUTO_NONE] = {"Auto \xC2\xB7 assente", "Auto \xC2\xB7 not found"},
     [S_HW_SUM] = {"Altoparlante %s \xC2\xB7 GPS %s", "Speaker %s \xC2\xB7 GPS %s"},
+    [S_DICE_NAME] = {"Nome del tiro", "Roll name"},
+    [S_DICE_SAVE_NEW] = {"Aggiungi", "Add"},
+    [S_DICE_ROLL_IT] = {"Lancia", "Roll"},
+    [S_RENAME] = {"Rinomina", "Rename"},
+    [S_DICE_REPLACE] = {"Usa il tiro attuale", "Use the current roll"},
+    [S_MOVE_UP] = {"Sposta su", "Move up"},
+    [S_MOVE_DOWN] = {"Sposta gi\xC3\xB9", "Move down"},
+    [S_DICE_FULL] = {"Elenco pieno: eliminane uno", "The list is full: delete one"},
+    [S_DICE_UPDATED] = {"Tiro aggiornato", "Roll updated"},
+    [S_DICE_OFF] = {"Schermo dei dadi spento", "Dice screen off"},
+    [S_DICE_N_SAVED] = {"%d salvati", "%d saved"},
+    [S_DICE_N_ROLLS] = {"%d lanci", "%d rolls"},
 };
 
 const char *T(int id)

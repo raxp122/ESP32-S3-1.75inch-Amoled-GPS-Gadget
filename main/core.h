@@ -244,6 +244,40 @@ void dice_breakdown(const dice_result_t *r, char *buf, size_t n);
 int  dice_ability_mod(int score);   // D&D: (score - 10) / 2, rounded down
 bool dice_is_dh(const dice_spec_t *s);
 
+/* Saved rolls with a name ("Fireball", "Longsword"), in the order the player keeps them. */
+#define DSAVED_MAX  24
+#define DSAVED_NAME 24
+typedef struct { char name[DSAVED_NAME]; dice_spec_t spec; } dice_saved_t;
+typedef struct { uint8_t n; dice_saved_t e[DSAVED_MAX]; } dice_saved_list_t;
+// the name as kept: spaces trimmed, cut on a character boundary; empty: the roll itself ("2d6+3")
+void dsaved_name(char *dst, const char *src, const dice_spec_t *spec);
+int  dsaved_add(dice_saved_list_t *l, const char *name, const dice_spec_t *spec);   // index, -1 full
+void dsaved_del(dice_saved_list_t *l, int i);
+int  dsaved_move(dice_saved_list_t *l, int i, int dir);   // one place up (-1) / down (+1): new index
+int  dsaved_find(const dice_saved_list_t *l, const dice_spec_t *spec);   // -1: not saved
+void dsaved_fix(dice_saved_list_t *l);   // after loading: count and names made safe
+
+/* The last rolls (newest first), kept across restarts. */
+#define DHIST_MAX 30
+typedef struct { dice_spec_t spec; dice_result_t res; } dice_hist_entry_t;
+typedef struct { uint8_t n; dice_hist_entry_t e[DHIST_MAX]; } dice_hist_t;
+void dhist_push(dice_hist_t *h, const dice_spec_t *spec, const dice_result_t *r);
+
+/* Taps in a quick row on the same spot (a triple tap opens the menu): the count so far. */
+#define TAPS_GAP_MS 450
+#define TAPS_DIST   80
+typedef struct { uint32_t t; int x, y; uint8_t n; } tap_burst_t;
+int  tap_burst_add(tap_burst_t *b, uint32_t now_ms, int x, int y);
+
+/* A game screen (the dice) stays usable without unlocking: dimmed after a short pause, off
+ * (a touch wakes it) after the longer one, locked (only PWR) after a long time off. */
+enum { GAME_BRIGHT, GAME_DIM, GAME_OFF };
+#define GAME_DIM_MS   20000
+#define GAME_LOCK_MS  (10 * 60 * 1000)
+int  game_screen_state(uint32_t idle_ms, uint32_t dim_ms, uint32_t off_ms);   // off_ms 0: never off
+// the dice setting in minutes (0: the default 5, 255: never) as milliseconds (0: never)
+uint32_t game_off_ms(uint8_t setting);
+
 /* Every die ever rolled, counted per face, to check that the dice are fair: the mean of each
  * die against the expected (sides + 1) / 2, a chi-square test of the faces, a luck score. */
 #define DSTAT_TYPES 7                         // d4 d6 d8 d10 d12 d20 d100

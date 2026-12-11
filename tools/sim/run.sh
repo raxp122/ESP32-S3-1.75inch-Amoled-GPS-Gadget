@@ -53,9 +53,13 @@ pts = [(la + dl * i / 39, lo + dn * i / 39, t) for i, (la, lo, t) in enumerate(p
 open('obj/trail/track.txt', 'w').write(''.join('%.6f,%.6f,%d\n' % p for p in pts))
 open('obj/trail/places.txt', 'w').write('45.466100,9.195200,1764496800,Parcheggio\n')
 PY
-gcc $CFLAGS -I$M -I$M/apps -DTRAIL_DIR=\"obj/trail\" $SRC stubs.c sim_main.c obj/liblvgl.a -lm -o obj/sim
+gcc $CFLAGS -I$M -I$M/apps -DTRAIL_DIR=\"obj/trail\" $SRC stubs.c sim_main.c obj/liblvgl.a -lm -o obj/sim &
+# the dice firmware (only the dice): its scenes are D*.png, its report layout-report-dice.md
+gcc $CFLAGS -DAMULET_DICE=1 -I$M -I$M/apps -DTRAIL_DIR=\"obj/trail\" $SRC stubs.c sim_main.c obj/liblvgl.a -lm -o obj/sim-dice &
+wait
 rm -f out/*.ppm out/*.png
 ./obj/sim
+./obj/sim-dice
 python3 - <<'PY'
 from PIL import Image, ImageDraw
 import glob, os

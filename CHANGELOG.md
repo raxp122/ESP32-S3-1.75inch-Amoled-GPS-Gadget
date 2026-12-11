@@ -5,6 +5,23 @@ number of the published release (`0.1.<build>`).
 
 ## Next
 
+- **AmuletDice**: a second firmware with only the dice (`-DAMULET_DICE=1`), built by the CI
+  next to AmuletOS (`amulet-dice.bin`, OTA from `amulet-dice-app.bin`, its own project name so
+  the two never update into each other). The dice are the first screen; BOOT, a long press or
+  three quick taps open the options, with a reduced Settings (screen, battery, language, Wi-Fi,
+  updates, system); PWR tap locks / unlocks, held 8 s powers off. Battery guard at 20 % on the
+  first start; no media scan, timers or GPS probe; the Wi-Fi sleeps while the dice are on screen.
+- Web installer: choose AmuletOS or AmuletDice before installing.
+- Dice: **saved rolls with a name** (keyboard), up to 24: roll, rename, update with the current
+  roll, move, delete. The 6 unnamed saved rolls of earlier versions move into the list.
+- Dice: the **history** (last 30 rolls) survives a restart (NVS, written a few seconds after the
+  last roll).
+- Dice: battery on the top of the rim, the last four results on the left arc (tap: history),
+  three quick taps open the options (the roll of the first tap is taken back).
+- Dice: the screen no longer goes off after the menu time while playing: dimmed after 20 s,
+  off after 5 min (setting: 2 / 5 / 10 / 30 min / never) and woken by a touch, locked after 10
+  min off. New screen flag `SCR_GAME`.
+
 - Bug report: always through the pendant's own hotspot. On the home Wi-Fi it showed the
   pendant's address there, unreachable from a phone on mobile data or another network. The
   phone joins with the QR code and the page opens by itself with the report (the PIN is added

@@ -44,11 +44,15 @@ void app_main(void)
     board_gps_enable(false);   // -G: the Map app switches the GPS on while it is open
     power_init();         // charger for the battery in use, frequency scaling, light sleep
     audio_init();         // speaker amplifier off until a sound plays
+#ifndef AMULET_DICE
     timers_init();        // the saved (named) timers
+#endif
     sd_mount();
     report_save_boot();   // after a crash: its record and log to the microSD
     trail_init();         // also clears the vector maps of earlier versions
+#ifndef AMULET_DICE
     media_scan();
+#endif
 
     display_init(g_set.rotation);
     display_lock();
@@ -62,6 +66,8 @@ void app_main(void)
     wifi_mgr_init();
     ota_mark_valid();     // we got here: the firmware works, no rollback
     ota_auto_start();
+#ifndef AMULET_DICE
     hw_init();            // is there a GPS? (checked in the background)
+#endif
     ESP_LOGI(TAG, "AmuletOS %s ready", ota_current());
 }

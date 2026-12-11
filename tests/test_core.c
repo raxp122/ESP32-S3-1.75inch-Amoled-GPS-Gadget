@@ -856,8 +856,83 @@ static void test_logring(void)
     CHECK(n == 6 && !memcmp(out, "world\n", 6));
 }
 
+static void test_dice_saved(void)
+{
+    dice_saved_list_t l;
+    memset(&l, 0, sizeof(l));
+    dice_spec_t fb = {8, 6, 0, DICE_NORMAL, 0}, ls = {1, 8, 3, DICE_NORMAL, 0}, dh = {1, 20, 2, DICE_DH, 0};
+    CHECK(dsaved_add(&l, "  Fireball ", &fb) == 0 && !strcmp(l.e[0].name, "Fireball"));
+    CHECK(dsaved_add(&l, "", &ls) == 1 && !strcmp(l.e[1].name, "d8+3"));   // no name: the roll
+    CHECK(dsaved_add(&l, NULL, &dh) == 2 && !strcmp(l.e[2].name, "2d12+2"));
+    CHECK(l.n == 3 && dsaved_find(&l, &ls) == 1 && dsaved_find(&l, &dh) == 2);
+    dice_spec_t dh2 = {2, 12, 2, DICE_DH, 0};   // Daggerheart ignores count and sides
+    CHECK(dsaved_find(&l, &dh2) == 2);
+    dice_spec_t other = {2, 6, 0, DICE_NORMAL, 0};
+    CHECK(dsaved_find(&l, &other) < 0);
+    // moving and deleting
+    CHECK(dsaved_move(&l, 0, 1) == 1 && !strcmp(l.e[1].name, "Fireball") && !strcmp(l.e[0].name, "d8+3"));
+    CHECK(dsaved_move(&l, 0, -1) == 0 && dsaved_move(&l, 2, 1) == 2);   // at the ends: stays
+    dsaved_del(&l, 0);
+    CHECK(l.n == 2 && !strcmp(l.e[0].name, "Fireball") && l.e[2].name[0] == 0);
+    dsaved_del(&l, 5);
+    CHECK(l.n == 2);
+    // long names: cut on a character boundary (a 2-byte UTF-8 letter at the end)
+    char nm[DSAVED_NAME];
+    dsaved_name(nm, "Palla di fuoco potenziat\xC3\xA0 ancora", &fb);
+    CHECK(strlen(nm) <= DSAVED_NAME - 1 && ((unsigned char)nm[strlen(nm) - 1] & 0xC0) != 0xC0);
+    dsaved_name(nm, "abcdefghijklmnopqrstuv\xC3\xA8", &fb);   // 22 + 2 bytes: the letter would not fit
+    CHECK(!strcmp(nm, "abcdefghijklmnopqrstuv"));
+    dsaved_name(nm, "a\nb", &fb);
+    CHECK(!strcmp(nm, "a b"));
+    // full
+    for (int i = l.n; i < DSAVED_MAX; i++) CHECK(dsaved_add(&l, "x", &fb) == i);
+    CHECK(dsaved_add(&l, "y", &fb) < 0 && l.n == DSAVED_MAX);
+    // a damaged blob
+    l.n = 200;
+    dsaved_fix(&l);
+    CHECK(l.n == 0);
+    l.n = 1;
+    memset(l.e[0].name, 0, sizeof(l.e[0].name));
+    l.e[0].spec = (dice_spec_t){0, 0, 0, 0, 0};
+    dsaved_fix(&l);
+    CHECK(l.e[0].name[0] != 0 && l.e[0].spec.count >= 1);
+}
+
+static void test_dice_hist_taps(void)
+{
+    dice_hist_t h;
+    memset(&h, 0, sizeof(h));
+    dice_result_t r;
+    memset(&r, 0, sizeof(r));
+    dice_spec_t s = {1, 20, 0, DICE_NORMAL, 0};
+    for (int i = 1; i <= DHIST_MAX + 5; i++) {
+        r.total = i;
+        dhist_push(&h, &s, &r);
+    }
+    CHECK(h.n == DHIST_MAX && h.e[0].res.total == DHIST_MAX + 5 && h.e[DHIST_MAX - 1].res.total == 6);
+    h.n = 99;   // damaged
+    dhist_push(&h, &s, &r);
+    CHECK(h.n == 1);
+    // taps: three in a row on the same spot
+    tap_burst_t b = {0};
+    CHECK(tap_burst_add(&b, 1000, 200, 200) == 1);
+    CHECK(tap_burst_add(&b, 1300, 210, 190) == 2);
+    CHECK(tap_burst_add(&b, 1700, 205, 205) == 3);
+    CHECK(tap_burst_add(&b, 2300, 205, 205) == 1);              // too late
+    CHECK(tap_burst_add(&b, 2400, 400, 205) == 1);              // too far
+    CHECK(tap_burst_add(&b, 2500, 400, 205) == 2);
+    // the screen of a game
+    CHECK(game_screen_state(0, GAME_DIM_MS, 300000) == GAME_BRIGHT);
+    CHECK(game_screen_state(GAME_DIM_MS, GAME_DIM_MS, 300000) == GAME_DIM);
+    CHECK(game_screen_state(300000, GAME_DIM_MS, 300000) == GAME_OFF);
+    CHECK(game_screen_state(9000000, GAME_DIM_MS, 0) == GAME_DIM);
+    CHECK(game_off_ms(0) == 300000 && game_off_ms(2) == 120000 && game_off_ms(255) == 0);
+}
+
 int main(void)
 {
+    test_dice_saved();
+    test_dice_hist_taps();
     test_hw();
     test_logring();
     test_morse();

@@ -30,6 +30,11 @@ video caricati dal telefono.
   sopravvive al riavvio, report completo servito dal ciondolo (Info › Segnala un problema) e salvato
   sulla microSD (`/amulet/.diag`) dopo un crash.
 - `main/i18n.*`: testi in italiano e inglese.
+- Firmware solo dadi (AmuletDice): stesso codice con `-DAMULET_DICE=1` (`idf.py -B build-dice
+  -DAMULET_DICE=1 -DSDKCONFIG=build-dice/sdkconfig build`), progetto `amuletdice`. Le differenze
+  stanno dietro `#ifdef AMULET_DICE` (`SCR_ROOT` in `ui.h`, menu in `dice.c` e `settings_app.c`,
+  `main.c`, `ota.c`, `input.h`, `settings.c`). Il simulatore la prova con le scene `D*`; la CI la
+  compila e la pubblica (`amulet-dice.bin`, `amulet-dice-app.bin`), l'installer web la propone.
 - `tools/sim/`: simulatore (il vero codice dell'interfaccia con hardware finto). `sh tools/sim/run.sh`
   scrive in `tools/sim/out/` le schermate e `layout-report.md` (testi fuori dal cerchio). Le modifiche
   all'interfaccia si controllano qui prima dell'hardware; le nuove schermate vanno aggiunte alle scene.

@@ -123,6 +123,30 @@ static void shot(const char *name)
     printf("  %s\n", name);
 }
 
+// the dice firmware: the dice are the first and only screen; BOOT opens the options
+static void dice_firmware(void)
+{
+    shot("D1_dice_firmware_start");
+    if (ui_current() != &scr_dice) printf("FAIL: the dice firmware does not start on the dice\n");
+    ev(EV_TAP, SCR_C, SCR_C);
+    run(900);
+    shot("D2_dice_firmware_roll");
+    ev(EV_BOOT_CLICK, 0, 0);
+    if (ui_current() != &scr_menu) printf("FAIL: BOOT did not open the dice options\n");
+    for (int i = 0; i < 11; i++) ev(EV_DIAL_CW, 400, 200);   // Settings, the last item
+    shot("D3_dice_firmware_options_settings");
+    ev(EV_TAP, SCR_C, SCR_C);
+    shot("D4_dice_firmware_settings");
+    ev(EV_BOOT_LONG, 0, 0);
+    if (ui_current() != &scr_dice) printf("FAIL: BOOT held did not go back to the dice\n");
+    sim_battery = 15;
+    sim_volts = 3.6f;
+    run(8000);
+    shot("D5_dice_firmware_low_battery");
+    sim_battery = 78;
+    sim_volts = 3.95f;
+}
+
 int main(int argc, char **argv)
 {
     g_set.brightness = 70;
@@ -145,7 +169,11 @@ int main(int argc, char **argv)
     g_set.home_loop = 1;
     g_set.battery_mah = 500;
     g_set.home_shortcut = HOME_SHORTCUT_DEFAULT;
+#ifdef AMULET_DICE
+    report = fopen("out/layout-report-dice.md", "w");
+#else
     report = fopen("out/layout-report.md", "w");
+#endif
     fprintf(report, "# Layout report\n\nText outside the round screen (466 px circle):\n\n");
 
     lv_init();
@@ -156,6 +184,13 @@ int main(int argc, char **argv)
     lv_display_set_buffers(d, calloc(SCR_W * SCR_H, 2), NULL, SCR_W * SCR_H * 2, LV_DISPLAY_RENDER_MODE_DIRECT);
     lv_display_set_flush_cb(d, flush);
     ui_init();
+#ifdef AMULET_DICE
+    dice_firmware();
+    if (!problems) fprintf(report, "Nothing: every text stays inside the circle.\n");
+    fclose(report);
+    printf("%d layout problems (out/layout-report-dice.md)\n", problems);
+    return 0;
+#endif
     home_sel = home_app_pos(A_PENDANT);   // the home starts on the pendant
 
     shot("01_home");
@@ -272,16 +307,34 @@ int main(int argc, char **argv)
     ev(EV_TAP, SCR_C, SCR_C);
     run(900);
     shot("33_dice_fireball");
+    shot("33b_dice_trail");             // the last results on the left arc
     ev(EV_LONG_PRESS, SCR_C, SCR_C);
     shot("34_dice_options");
-    for (int i = 0; i < 5; i++) ev(EV_DIAL_CW, 400, 200);
+    // the named rolls: save the fireball with a name (the keyboard), open it
+    ev(EV_TAP, SCR_C, SCR_C);           // Saved rolls
+    shot("34b_dice_saved_empty");
+    ev(EV_TAP, SCR_C, SCR_C);           // Save the current roll: the keyboard
+    shot("34c_dice_name_keyboard");
+    ev(EV_BOOT_CLICK, 0, 0);            // cancelled
+    ev(EV_BOOT_CLICK, 0, 0);            // back to the options
+    run(300);
+    for (int i = 0; i < 6; i++) ev(EV_DIAL_CW, 400, 200);
     ev(EV_TAP, SCR_C, SCR_C);
     shot("35_dice_stats");
     ev(EV_BOOT_CLICK, 0, 0);
-    ev(EV_DIAL_CW, 400, 200);
+    for (int i = 0; i < 4; i++) ev(EV_DIAL_CCW, 400, 200);
     ev(EV_TAP, SCR_C, SCR_C);
     shot("36_dice_history");
     ev(EV_BOOT_CLICK, 0, 0);
+    ev(EV_BOOT_CLICK, 0, 0);
+    // three quick taps: the options (and the roll of the first tap is taken back)
+    sim_handler(EV_TAP, SCR_C, SCR_C);
+    run(150);
+    sim_handler(EV_TAP, SCR_C, SCR_C);
+    run(150);
+    sim_handler(EV_TAP, SCR_C, SCR_C);
+    shot("36b_dice_triple_tap");
+    if (ui_current() != &scr_menu) printf("FAIL: three taps did not open the dice options\n");
     ev(EV_BOOT_CLICK, 0, 0);
     for (int i = 0; i < 3; i++) ev(EV_SWIPE_UP, SCR_C, 300);      // Daggerheart
     shot("38_dice_daggerheart_start");
@@ -317,6 +370,20 @@ int main(int argc, char **argv)
     shot("37e_dice_rollstats_d6");
     ev(EV_TAP, SCR_C, SCR_C);
     shot("37f_dice_faces_d6");
+    // tapping the last results opens the history
+    ev(EV_BOOT_CLICK, 0, 0);
+    ev(EV_BOOT_CLICK, 0, 0);
+    ev(EV_BOOT_CLICK, 0, 0);
+    for (int i = 0; i < 9; i++) ev(EV_DIAL_CCW, 400, 200);        // 1d6: the layout with the die
+    ev(EV_TAP, SCR_C, SCR_C);
+    run(900);
+    ev(EV_TAP, SCR_C, SCR_C);
+    run(900);
+    shot("37g_dice_trail_d6");
+    ev(EV_TAP, SCR_C + (int)(192 * cosf(220 * 0.0174533f)), SCR_C + (int)(192 * sinf(220 * 0.0174533f)));
+    if (ui_current() != &scr_dice_hist) printf("FAIL: a tap on the last results did not open the history\n");
+    ev(EV_BOOT_CLICK, 0, 0);
+    ev(EV_LONG_PRESS, SCR_C, SCR_C);
     ev(EV_BOOT_CLICK, 0, 0);
     ev(EV_BOOT_CLICK, 0, 0);
     ev(EV_BOOT_CLICK, 0, 0);

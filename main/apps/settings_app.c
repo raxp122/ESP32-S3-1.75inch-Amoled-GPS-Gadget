@@ -9,6 +9,12 @@
 #include <stdio.h>
 #include "esp_system.h"
 
+#ifdef AMULET_DICE
+// the dice firmware leaves out the menus of the other apps: their helpers stay unused
+#pragma GCC diagnostic ignored "-Wunused-function"
+#pragma GCC diagnostic ignored "-Wunused-variable"
+#endif
+
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 static const char *on_off(bool on) { return T(on ? S_ON : S_OFF); }
 
@@ -73,11 +79,13 @@ static const menu_item_t screen_items[] = {
     {IC_ROTATE, S_ROTATION, NULL, v_rot, NULL, a_rot},
     {IC_PALETTE, S_ACCENT, NULL, v_accent, NULL, a_accent},
     {IC_HOURGLASS, S_AUTO_OFF, NULL, v_sleep, NULL, a_sleep},
+#ifndef AMULET_DICE
     {IC_HOME, S_HOME_LIST, NULL, v_homeloop, NULL, a_homeloop},
     {IC_STAR, S_HOME_SHORTCUT, NULL, v_shortcut, NULL, a_shortcut},
     {IC_CLOCK, S_CLOCK_ON, NULL, v_clockon, s_clockon},
+#endif
 };
-static menu_t screen_menu = {S_SET_SCREEN, screen_items, 7, 0};
+static menu_t screen_menu = {S_SET_SCREEN, screen_items, sizeof(screen_items) / sizeof(screen_items[0]), 0};
 
 /* ---------------- Battery ---------------- */
 
@@ -246,7 +254,9 @@ static menu_t hw_menu = {S_HARDWARE, hw_items, 2, 0};
 
 static const menu_item_t sys_items[] = {
     {IC_INFO, S_APP_INFO, NULL, NULL, NULL, NULL, &scr_info},
+#ifndef AMULET_DICE
     {IC_CHIP, S_HARDWARE, NULL, v_hw, NULL, NULL, &scr_menu, &hw_menu},
+#endif
     {IC_REFRESH, S_RESTART, NULL, NULL, s_restart, .confirm = true},
     {IC_POWER, S_POWER_OFF, NULL, NULL, s_off, .confirm = true},
     {IC_TRASH, S_RESET, NULL, NULL, s_reset, .confirm = true},
@@ -291,6 +301,17 @@ static void v_sound(char *b, int n)
     else snprintf(b, n, "%s %d / 10", T(S_VOLUME), 10 - g_set.sound_quiet);
 }
 
+#ifdef AMULET_DICE
+// the dice firmware: only what a pendant of dice needs
+static const menu_item_t top_items[] = {
+    {IC_SUN, S_SET_SCREEN, NULL, v_screen, NULL, NULL, &scr_menu, &screen_menu},
+    {IC_BAT_FULL, S_SET_BATTERY, NULL, v_batnow, NULL, NULL, &scr_menu, &battery_menu},
+    {IC_LANG, S_LANGUAGE, NULL, v_lang, NULL, a_lang},
+    {IC_WIFI, S_WIFI, NULL, v_wifi, NULL, NULL, &scr_wifi},
+    {IC_DOWNLOAD, S_SET_UPDATES, NULL, v_ver, NULL, NULL, &scr_menu, &ota_menu},
+    {IC_CHIP, S_SET_SYSTEM, NULL, NULL, NULL, NULL, &scr_menu, &sys_menu},
+};
+#else
 static const menu_item_t top_items[] = {
     {IC_WIFI, S_WIFI, NULL, v_wifi, NULL, NULL, &scr_wifi},
     {IC_SUN, S_SET_SCREEN, NULL, v_screen, NULL, NULL, &scr_menu, &screen_menu},
@@ -303,6 +324,7 @@ static const menu_item_t top_items[] = {
     {IC_GLOBE, S_TIMEZONE, NULL, v_tz, NULL, a_tz},
     {IC_CHIP, S_SET_SYSTEM, NULL, NULL, NULL, NULL, &scr_menu, &sys_menu},
 };
+#endif
 static menu_t top_menu = {S_APP_SETTINGS, top_items, sizeof(top_items) / sizeof(top_items[0]), 0};
 
 MENU_SCREEN(scr_settings, "settings", &top_menu);

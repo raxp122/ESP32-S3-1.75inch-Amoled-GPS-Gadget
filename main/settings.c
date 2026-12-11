@@ -49,6 +49,10 @@ static void defaults(settings_t *s)
     s->disp_int_anim_s = 20;
     s->battery_off_pct = 3;
     s->tarot_reversed = 1;   // no longer used (see settings.h)
+#ifdef AMULET_DICE
+    s->battery_off_pct = 20;   // the dice firmware guards the battery from 20 %
+    s->dice_fw_init = 1;
+#endif
 }
 
 void settings_load(void)
@@ -85,6 +89,14 @@ void settings_load(void)
     if (g_set.disp_int_anim_s < 3) g_set.disp_int_anim_s = 20;
     if (g_set.battery_off_pct > 50) g_set.battery_off_pct = 3;
     g_set.dice = dice_clamp(g_set.dice);
+#ifdef AMULET_DICE
+    // settings of the full firmware on a board that now runs the dice one: its own defaults, once
+    if (!g_set.dice_fw_init) {
+        if (g_set.battery_off_pct < 20) g_set.battery_off_pct = 20;
+        g_set.dice_fw_init = 1;
+        dirty = true;
+    }
+#endif
     if (g_set.battery_mah < 100 || g_set.battery_mah > 5000) g_set.battery_mah = 500;
 }
 

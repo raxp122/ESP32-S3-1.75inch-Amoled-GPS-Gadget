@@ -89,7 +89,15 @@ enum {
     SCR_DTAP      = 1 << 2,   // uses the double tap (single taps arrive ~0.3 s later)
     SCR_NO_TOUCH  = 1 << 3,   // touch off while this screen is on top (pendant mode)
     SCR_NO_PULL   = 1 << 4,   // no quick panel
+    SCR_GAME      = 1 << 5,   // played on (dice): dimmed when idle, off later, a touch wakes it
 };
+
+// the first screen, where BOOT held goes back to: the dice firmware has only the dice
+#ifdef AMULET_DICE
+#define SCR_ROOT scr_dice
+#else
+#define SCR_ROOT scr_home
+#endif
 
 typedef struct screen_s {
     const char *name;
@@ -179,7 +187,7 @@ extern const screen_t scr_menu;             // arg = menu_t*
 extern const screen_t scr_home, scr_gallery, scr_pendant, scr_upload, scr_clock, scr_info,
                       scr_quick, scr_settings, scr_wifi, scr_wifi_scan, scr_wifi_portal, scr_ota,
                       scr_keyboard, scr_dice, scr_dice_favs, scr_dice_hist, scr_dice_stats,
-                      scr_dice_rolls, scr_dice_faces,
+                      scr_dice_rolls, scr_dice_faces, scr_dice_one,
                       scr_calendar, scr_calendar_day, scr_battery_off,
                       scr_tarot, scr_tarot_meaning, scr_tarot_reading,
                       scr_trail, scr_trail_rec, scr_trail_guide, scr_trail_save, scr_trail_del,
