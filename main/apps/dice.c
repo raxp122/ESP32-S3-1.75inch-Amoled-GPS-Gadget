@@ -5,7 +5,11 @@
 // Many dice: the die makes room for every value, in rows. Bezel: how many
 // dice (in Daggerheart: the modifier). Swipe up / down: the roll mode (normal, advantage,
 // disadvantage, Daggerheart, Daggerheart with advantage / disadvantage). Long press: options
-// (modifier, saved rolls, ability scores, history...). BOOT leaves the app.
+// (modifier, saved rolls, ability scores, history...); so do three quick taps. BOOT leaves the
+// app (in the dice firmware, where this is the only screen, BOOT opens the options).
+// Round edge: the battery on the top arc, the last results on the left arc (tap: history).
+// Saved rolls have a name (keyboard) and can be renamed, updated, moved and deleted; the history
+// survives a restart (NVS "dhist", written a few seconds after the last roll, not at every one).
 //
 // Daggerheart: two d12, Hope and Fear. The total says "with Hope" or "with Fear" after the
 // higher die; doubles are a critical. Advantage adds a d6, disadvantage takes one away.
@@ -20,11 +24,13 @@
 #include <stdio.h>
 #include <string.h>
 #include "esp_random.h"
+#include "keyboard.h"
+#include "power.h"
 
 #define C_GOLD lv_color_hex(0xFFD54A)
 #define C_HOPE lv_color_hex(0xFFC24D)
 #define C_FEAR lv_color_hex(0xB07CFF)
-#define HIST_MAX 30
+#define TRAIL_N 4                  // last results on the left arc
 #define DIE_R 100
 #define MANY 7                     // from this many values the die makes room for them
 #define LOG_DIR SD_MOUNT "/amulet/dice"
@@ -32,9 +38,11 @@
 static const uint8_t types[] = {4, 6, 8, 10, 12, 20, 100};
 #define N_TYPES (int)(sizeof(types) / sizeof(types[0]))
 
-typedef struct { dice_spec_t spec; dice_result_t res; } hist_t;
-static hist_t hist[HIST_MAX];
-static int hist_n;                 // entries used (newest at hist[0])
+static dice_hist_t hist;           // the last rolls, newest first (NVS "dhist")
+static bool hist_loaded;
+static uint32_t hist_dirty_at;     // lv tick of the last roll not yet saved (0: saved)
+static dice_saved_list_t saved;    // the named rolls (NVS "dsaved")
+static bool saved_loaded;
 
 static lv_obj_t *die, *outline, *inner, *num_l, *expr_l, *mode_l, *break_l, *type_l[N_TYPES];
 static lv_obj_t *hope_l, *fear_l, *hope_cap, *fear_cap;   // Daggerheart: the two dice at the sides
@@ -48,6 +56,19 @@ static bool many_shown;         // the layout for many dice
 static dice_stats_t stats;      // every die ever rolled (NVS "dstats")
 static bool stats_loaded;
 static int stats_unsaved;       // rolls since the last save
+// a roll is counted (history, statistics) once its die landed and no triple tap took it back
+static bool pending_commit, prev_have;
+static dice_result_t prev_last;
+static dice_spec_t prev_spec;
+static tap_burst_t burst;
+static dice_spec_t burst_spec;  // the roll before the first tap of a row (a triple tap restores it)
+static bool roll_on_enter;      // a saved roll was picked: roll it once back on this screen
+static lv_obj_t *bat_arc, *bat_l, *trail_l[TRAIL_N];
+static int bat_shown;
+static bool bat_chg;
+
+static void trail_show(void);
+static void commit(void);
 
 static uint32_t rng(void *ctx) { (void)ctx; return esp_random(); }
 
@@ -154,6 +175,7 @@ static void layout(bool many)
         ui_one_line(break_l, 250);
         lv_obj_align(break_l, LV_ALIGN_CENTER, 0, 112);
     }
+    if (trail_l[0]) trail_show();
 }
 
 static int values_of(const dice_spec_t *sp) { return dice_is_dh(sp) ? 2 : sp->count * (sp->mode == DICE_ADV || sp->mode == DICE_DIS ? 2 : 1); }
@@ -210,10 +232,80 @@ static void stats_log(const dice_spec_t *sp, const dice_result_t *r)
     if (++stats_unsaved >= 20) stats_save();
 }
 
+/* ---------------- history and saved rolls (NVS) ---------------- */
+
+static void hist_load(void)
+{
+    if (hist_loaded) return;
+    hist_loaded = true;
+    if (!settings_blob_load("dhist", &hist, sizeof(hist)) || hist.n > DHIST_MAX) memset(&hist, 0, sizeof(hist));
+}
+
+static void hist_save(void)
+{
+    if (!hist_dirty_at) return;
+    hist_dirty_at = 0;
+    settings_blob_save("dhist", &hist, sizeof(hist));
+}
+
+static void saved_load(void)
+{
+    if (saved_loaded) return;
+    saved_loaded = true;
+    if (settings_blob_load("dsaved", &saved, sizeof(saved))) { dsaved_fix(&saved); return; }
+    // the first time: the unnamed rolls of earlier versions come along, named after the roll
+    memset(&saved, 0, sizeof(saved));
+    for (int i = 0; i < DICE_FAVS; i++)
+        if (g_set.dice_fav[i].count) dsaved_add(&saved, NULL, &g_set.dice_fav[i]);
+    settings_blob_save("dsaved", &saved, sizeof(saved));
+}
+
+static void saved_save(void) { settings_blob_save("dsaved", &saved, sizeof(saved)); }
+
+/* ---------------- round edge: battery and the last results ---------------- */
+
+static void battery_show(void)
+{
+    int p = power_battery_percent();
+    bool c = power_charging();
+    if (p == bat_shown && c == bat_chg) return;
+    bat_shown = p;
+    bat_chg = c;
+    lv_obj_update_flag(bat_arc, LV_OBJ_FLAG_HIDDEN, p < 0);
+    lv_obj_update_flag(bat_l, LV_OBJ_FLAG_HIDDEN, p < 0);
+    if (p < 0) return;
+    lv_color_t col = c ? C_OK : p <= 20 ? C_WARN : ui_accent();
+    lv_arc_set_value(bat_arc, p < 3 ? 3 : p);   // a dot even when nearly empty
+    lv_obj_set_style_arc_color(bat_arc, col, LV_PART_INDICATOR);
+    char b[16];
+    snprintf(b, sizeof(b), "%d%%", p);
+    lv_label_set_text(bat_l, b);
+    lv_obj_set_style_text_color(bat_l, c || p <= 20 ? col : C_DIM, 0);
+}
+
+// the results before the one on the die, newest at the top
+static void trail_show(void)
+{
+    hist_load();
+    int start = !pending_commit && have_last ? 1 : 0;
+    bool hide = many_shown || dh();
+    static const uint32_t cols[TRAIL_N] = {0xB8B2A6, 0x8C877D, 0x5E5A53, 0x46433E};
+    for (int i = 0; i < TRAIL_N; i++) {
+        int k = start + i;
+        char b[8] = "";
+        if (k < hist.n) snprintf(b, sizeof(b), "%d", hist.e[k].res.total);
+        ui_set_text(trail_l[i], b);
+        lv_obj_set_style_text_color(trail_l[i], lv_color_hex(cols[i]), 0);
+        lv_obj_update_flag(trail_l[i], LV_OBJ_FLAG_HIDDEN, hide);
+    }
+}
+
 // a new spec: forget the last result on screen
 static void changed(void)
 {
     have_last = false;
+    lv_obj_set_style_translate_x(die, 0, 0);
+    lv_obj_set_style_translate_y(die, 0, 0);
     layout(false);
     char b[8];
     snprintf(b, sizeof(b), "%d", dh() ? 12 : g_set.dice.sides);
@@ -226,6 +318,7 @@ static void changed(void)
     lv_obj_set_style_text_color(break_l, C_DIM, 0);
     shape();
     header();
+    trail_show();
     settings_mark();
 }
 
@@ -336,18 +429,32 @@ static void anim_cb(lv_timer_t *t)
     lv_label_set_text(num_l, b);
 }
 
+// the roll on the die goes into the history and the statistics
+static void commit(void)
+{
+    if (!pending_commit) return;
+    pending_commit = false;
+    stats_log(&last_spec, &last);
+    hist_load();
+    dhist_push(&hist, &last_spec, &last);
+    hist_dirty_at = lv_tick_get() | 1;
+    trail_show();
+}
+
 static void roll(void)
 {
     if (anim_t) return;
+    commit();
+    prev_last = last;
+    prev_spec = last_spec;
+    prev_have = have_last;
     dice_roll(&g_set.dice, rng, NULL, &last);
     have_last = true;
-    stats_log(&g_set.dice, &last);
+    pending_commit = true;
+    last_spec = g_set.dice;
     layout(!dh() && values_of(&g_set.dice) >= MANY);
     if (many_shown) ui_set_text(break_l, "");
-    memmove(&hist[1], &hist[0], sizeof(hist_t) * (HIST_MAX - 1));
-    hist[0] = (hist_t){g_set.dice, last};
-    last_spec = g_set.dice;
-    if (hist_n < HIST_MAX) hist_n++;
+    trail_show();
     lv_obj_set_style_text_opa(num_l, LV_OPA_COVER, 0);
     color(C_TEXT);
     lv_obj_set_style_line_color(outline, ui_accent(), 0);
@@ -355,6 +462,27 @@ static void roll(void)
     ui_set_text(mode_l, "");
     anim_step = 0;
     anim_t = lv_timer_create(anim_cb, 45, NULL);
+}
+
+// three quick taps: the menu, and the roll (or die type) the first taps made is taken back
+static void undo_taps(void)
+{
+    if (anim_t) { lv_timer_delete(anim_t); anim_t = NULL; }
+    if (pending_commit) {
+        pending_commit = false;
+        last = prev_last;
+        last_spec = prev_spec;
+        have_last = prev_have;
+    }
+    g_set.dice = burst_spec;
+    if (have_last && !memcmp(&last_spec, &g_set.dice, sizeof(dice_spec_t))) {
+        shape();
+        header();
+        show_result();
+        trail_show();
+    } else {
+        changed();
+    }
 }
 
 // shake: two strong jolts within 0.6 s
@@ -391,41 +519,91 @@ static void v_mode(char *b, int n) { snprintf(b, n, "%s", T(mode_names[g_set.dic
 static void a_mode(int d) { g_set.dice.mode = (g_set.dice.mode + d + DICE_MODES) % DICE_MODES; settings_mark(); }
 static void v_shake(char *b, int n) { snprintf(b, n, "%s", T(g_set.dice_shake ? S_ON : S_OFF)); }
 static void s_shake(void) { g_set.dice_shake = !g_set.dice_shake; settings_mark(); }
-static void v_cur(char *b, int n) { dice_format(&g_set.dice, b, n); }
+static void v_cur(char *b, int n)
+{
+    char e[24];
+    dice_format(&g_set.dice, e, sizeof(e));
+    snprintf(b, n, "%s%s", e, mode_tags[g_set.dice.mode % DICE_MODES]);
+}
+static void v_saved(char *b, int n) { saved_load(); snprintf(b, n, T(S_DICE_N_SAVED), saved.n); }
+static void v_hist(char *b, int n) { hist_load(); snprintf(b, n, T(S_DICE_N_ROLLS), hist.n); }
+
+// naming a roll: the keyboard, then the list
+static kb_arg_t name_kb;
+static char name_init[DSAVED_NAME];
+static int name_i;              // the entry renamed, -1: a new one from the current roll
+
+static void named(const char *text, void *user)
+{
+    if (!text) return;   // cancelled
+    if (name_i < 0) {
+        if (dsaved_add(&saved, text, &g_set.dice) < 0) { ui_toast(T(S_DICE_FULL)); return; }
+        ui_toast(T(S_DICE_SAVED));
+    } else if (name_i < saved.n) {
+        dsaved_name(saved.e[name_i].name, text, &saved.e[name_i].spec);
+    }
+    saved_save();
+    ui_rebuild();   // the list (or the roll) under the keyboard shows the new name
+}
+
+static void ask_name(int i)
+{
+    saved_load();
+    if (i < 0 && saved.n >= DSAVED_MAX) { ui_toast(T(S_DICE_FULL)); return; }
+    name_i = i;
+    if (i >= 0) snprintf(name_init, sizeof(name_init), "%s", saved.e[i].name);
+    else name_init[0] = 0;
+    name_kb = (kb_arg_t){.title = T(S_DICE_NAME), .initial = name_init, .maxlen = DSAVED_NAME - 1, .done = named};
+    keyboard_open(&name_kb);
+}
+
 static void s_save(void)
 {
-    int free_i = -1;
-    for (int i = 0; i < DICE_FAVS; i++) {
-        dice_spec_t *f = &g_set.dice_fav[i];
-        if (f->count && !memcmp(f, &g_set.dice, sizeof(dice_spec_t))) { ui_toast(T(S_DICE_ALREADY)); return; }
-        if (!f->count && free_i < 0) free_i = i;
-    }
-    if (free_i < 0) {   // full: the oldest (last) goes
-        memmove(&g_set.dice_fav[1], &g_set.dice_fav[0], sizeof(dice_spec_t) * (DICE_FAVS - 1));
-        free_i = 0;
-    } else if (free_i > 0) {   // newest first
-        memmove(&g_set.dice_fav[1], &g_set.dice_fav[0], sizeof(dice_spec_t) * free_i);
-        free_i = 0;
-    }
-    g_set.dice_fav[free_i] = g_set.dice;
-    settings_save();
-    ui_toast(T(S_DICE_SAVED));
+    saved_load();
+    if (dsaved_find(&saved, &g_set.dice) >= 0) { ui_toast(T(S_DICE_ALREADY)); return; }
+    ask_name(-1);
 }
 static void s_reset(void) { g_set.dice = (dice_spec_t){1, 20, 0, DICE_NORMAL, 0}; have_last = false; settings_mark(); ui_pop(); }
+static void v_doff(char *b, int n)
+{
+    uint32_t ms = game_off_ms(g_set.dice_off_min);
+    if (!ms) snprintf(b, n, "%s", T(S_NEVER));
+    else snprintf(b, n, "%d min", (int)(ms / 60000));
+}
+static void a_doff(int d)
+{
+    static const uint8_t v[] = {2, 5, 10, 30, 255};
+    int k = 1;
+    for (int i = 0; i < 5; i++) if (game_off_ms(v[i]) == game_off_ms(g_set.dice_off_min)) k = i;
+    k = (k + d + 5) % 5;
+    g_set.dice_off_min = v[k] == 5 ? 0 : v[k];
+    settings_mark();
+}
 
 static const menu_item_t opt_items[] = {
+    {IC_STAR, S_DICE_FAVS, NULL, v_saved, NULL, NULL, &scr_dice_favs},
+    {IC_SAVE, S_DICE_SAVE, NULL, v_cur, s_save},
+    {IC_HISTORY, S_DICE_HISTORY, NULL, v_hist, NULL, NULL, &scr_dice_hist},
     {IC_DICE, S_DICE_COUNT, NULL, v_count, NULL, a_count},
     {IC_PLUS, S_DICE_MOD, NULL, v_mod, NULL, a_mod},
     {IC_DICE_D20, S_DICE_MODE, NULL, v_mode, NULL, a_mode},
-    {IC_STAR, S_DICE_FAVS, NULL, NULL, NULL, NULL, &scr_dice_favs},
-    {IC_SAVE, S_DICE_SAVE, NULL, v_cur, s_save},
     {IC_DICE, S_DICE_STATS, NULL, NULL, NULL, NULL, &scr_dice_stats},
-    {IC_HISTORY, S_DICE_HISTORY, NULL, NULL, NULL, NULL, &scr_dice_hist},
     {IC_STAR, S_DICE_ROLLSTATS, NULL, NULL, NULL, NULL, &scr_dice_rolls},
     {IC_WALK, S_DICE_SHAKE, NULL, v_shake, s_shake},
+    {IC_HOURGLASS, S_DICE_OFF, NULL, v_doff, NULL, a_doff},
     {IC_REFRESH, S_DICE_RESET, NULL, NULL, s_reset},
+#ifdef AMULET_DICE
+    {IC_COG, S_APP_SETTINGS, NULL, NULL, NULL, NULL, &scr_settings},
+#endif
 };
 static menu_t opt_menu = {S_APP_DICE, opt_items, sizeof(opt_items) / sizeof(opt_items[0]), 0};
+
+static void open_options(void)
+{
+    commit();
+    opt_menu.sel = 0;
+    ui_push(&scr_menu, &opt_menu);
+}
 
 /* ---------------- main screen ---------------- */
 
@@ -433,12 +611,30 @@ static void enter(lv_obj_t *root, void *arg)
 {
     many_shown = false;
     stats_load();
+    hist_load();
+    for (int i = 0; i < TRAIL_N; i++) trail_l[i] = NULL;
     g_set.dice = dice_clamp(g_set.dice);
     fix_type();   // a die we do not draw (saved by hand, damaged settings): back to d20
+    // the battery on the top of the rim, its percentage under it
+    bat_arc = lv_arc_create(root);
+    lv_obj_set_size(bat_arc, SCR_W - 8, SCR_H - 8);
+    lv_obj_center(bat_arc);
+    lv_arc_set_bg_angles(bat_arc, 246, 294);
+    lv_arc_set_range(bat_arc, 0, 100);
+    lv_obj_remove_style(bat_arc, NULL, LV_PART_KNOB);
+    lv_obj_remove_flag(bat_arc, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_arc_width(bat_arc, 5, LV_PART_MAIN);
+    lv_obj_set_style_arc_width(bat_arc, 5, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_color(bat_arc, C_FAINT, LV_PART_MAIN);
+    bat_l = ui_label(root, &font_xs, C_DIM, "");
+    lv_obj_align(bat_l, LV_ALIGN_TOP_MID, 0, 16);
+    bat_shown = -2;
     expr_l = ui_label(root, &font_m, ui_accent(), "");
-    lv_obj_align(expr_l, LV_ALIGN_TOP_MID, 0, 34);
+    lv_obj_align(expr_l, LV_ALIGN_TOP_MID, 0, 40);
     mode_l = ui_label(root, &font_s, C_DIM, "");
-    lv_obj_align(mode_l, LV_ALIGN_TOP_MID, 0, 74);
+    ui_one_line(mode_l, 250);
+    lv_obj_set_style_text_align(mode_l, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(mode_l, LV_ALIGN_TOP_MID, 0, 80);
 
     die = lv_obj_create(root);
     lv_obj_remove_style_all(die);
@@ -475,17 +671,36 @@ static void enter(lv_obj_t *root, void *arg)
         float a = (138 - i * 16) * 0.0174533f;
         lv_obj_align(type_l[i], LV_ALIGN_CENTER, (int)(196 * cosf(a)), (int)(196 * sinf(a)));
     }
+    // the last results on the left arc, from 10 o'clock down to 9
+    for (int i = 0; i < TRAIL_N; i++) {
+        trail_l[i] = ui_label(root, &font_s, C_DIM, "");
+        float a = (220 - i * 18) * 0.0174533f;
+        lv_obj_align(trail_l[i], LV_ALIGN_CENTER, (int)(192 * cosf(a)), (int)(192 * sinf(a)));
+    }
+    battery_show();
     shake_t = lv_timer_create(shake_cb, 40, NULL);
-    if (have_last && !memcmp(&last_spec, &g_set.dice, sizeof(dice_spec_t))) { shape(); header(); show_result(); }
+    if (have_last && !memcmp(&last_spec, &g_set.dice, sizeof(dice_spec_t))) { shape(); header(); show_result(); trail_show(); }
     else changed();
+    if (roll_on_enter) { roll_on_enter = false; roll(); }
 }
 
 static void leave(void)
 {
-    if (anim_t) { lv_timer_delete(anim_t); anim_t = NULL; }
+    if (anim_t) { lv_timer_delete(anim_t); anim_t = NULL; show_result(); }
     if (shake_t) { lv_timer_delete(shake_t); shake_t = NULL; }
+    commit();
     settings_flush();
     stats_save();
+    hist_save();
+}
+
+static void tick(void)
+{
+    uint32_t now = lv_tick_get();
+    // the roll counts once no third tap can take it back
+    if (pending_commit && !anim_t && now - burst.t > TAPS_GAP_MS) commit();
+    if (hist_dirty_at && now - hist_dirty_at > 4000) { hist_save(); stats_save(); }
+    battery_show();
 }
 
 static void set_type(int i)
@@ -517,11 +732,39 @@ static void step_count(int d)
     changed();
 }
 
+static bool hit(lv_obj_t *o, int x, int y, int m)
+{
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return false;
+    lv_area_t a;
+    lv_obj_get_coords(o, &a);
+    return x >= a.x1 - m && x <= a.x2 + m && y >= a.y1 - m && y <= a.y2 + m;
+}
+
 static bool event(ev_t e, int x, int y)
 {
+    if (e == EV_TAP) {   // three quick taps: the options
+        if (tap_burst_add(&burst, lv_tick_get(), x, y) == 1) burst_spec = g_set.dice;
+        else if (burst.n >= 3) {
+            burst.n = 0;
+            undo_taps();
+            open_options();
+            return true;
+        }
+    }
+#ifdef AMULET_DICE
+    // the only screen of the dice firmware: BOOT opens the options (held: nothing to go back to)
+    if (e == EV_BOOT_CLICK) { if (anim_t) return true; open_options(); return true; }
+    if (e == EV_BOOT_LONG) return true;
+#endif
     if (anim_t && e != EV_BOOT_CLICK && e != EV_BOOT_LONG) return true;   // let the die land
     switch (e) {
     case EV_TAP:
+        for (int i = 0; i < TRAIL_N; i++)   // the last results: the history
+            if (trail_l[i] && lv_label_get_text(trail_l[i])[0] && hit(trail_l[i], x, y, 16)) {
+                commit();
+                ui_push(&scr_dice_hist, NULL);
+                return true;
+            }
         for (int i = 0; i < N_TYPES; i++) {   // tap on a die type
             lv_area_t a;
             lv_obj_get_coords(type_l[i], &a);
@@ -536,67 +779,136 @@ static bool event(ev_t e, int x, int y)
     case EV_DIAL_CCW: step_count(-1); return true;
     case EV_SWIPE_UP: set_mode(1); return true;
     case EV_SWIPE_DOWN: set_mode(-1); return true;
-    case EV_LONG_PRESS: opt_menu.sel = 0; ui_push(&scr_menu, &opt_menu); return true;
+    case EV_LONG_PRESS: open_options(); return true;
     default: return false;
     }
 }
 
-const screen_t scr_dice = {"dice", enter, leave, event, NULL, SCR_NO_STATUS};
+#ifdef AMULET_DICE
+const screen_t scr_dice = {"dice", enter, leave, event, tick, SCR_NO_STATUS | SCR_GAME | SCR_NO_PULL};
+#else
+const screen_t scr_dice = {"dice", enter, leave, event, tick, SCR_NO_STATUS | SCR_GAME};
+#endif
 
-/* ---------------- saved rolls ---------------- */
+/* ---------------- saved rolls: a named list ---------------- */
 
-static menu_item_t fav_items[DICE_FAVS];
-static char fav_text[DICE_FAVS][24];
+static menu_item_t fav_items[DSAVED_MAX + 1];
 static menu_t fav_menu = {S_DICE_FAVS, fav_items, 0, 0};
-static int fav_map[DICE_FAVS];
-static lv_obj_t *fav_empty;
+static int one_i;   // the saved roll open in scr_dice_one
+static menu_t one_menu;
 
-static void fav_pick(void)
+static void fav_value(char *b, int n)
 {
-    g_set.dice = dice_clamp(g_set.dice_fav[fav_map[fav_menu.sel]]);
-    fix_type();
-    have_last = false;
-    settings_mark();
-    ui_pop();   // the list
-    ui_pop();   // the options
+    int i = fav_menu.sel - 1;
+    if (i < 0 || i >= saved.n) { v_cur(b, n); return; }
+    char e[24];
+    dice_format(&saved.e[i].spec, e, sizeof(e));
+    snprintf(b, n, "%s%s", e, mode_tags[saved.e[i].spec.mode % DICE_MODES]);
+}
+
+static void fav_add(void) { s_save(); }
+static void fav_open(void)
+{
+    one_i = fav_menu.sel - 1;
+    one_menu.sel = 0;
+    ui_push(&scr_dice_one, NULL);
 }
 
 static void fav_enter(lv_obj_t *root, void *arg)
 {
+    saved_load();
     int n = 0;
-    for (int i = 0; i < DICE_FAVS; i++) {
-        dice_spec_t *f = &g_set.dice_fav[i];
-        if (!f->count) continue;
-        char b[20];
-        dice_format(f, b, sizeof(b));
-        snprintf(fav_text[n], sizeof(fav_text[n]), "%s%s", b, mode_tags[f->mode % DICE_MODES]);
-        fav_items[n] = (menu_item_t){.icon = IC_STAR, .str = -1, .text = fav_text[n], .select = fav_pick};
-        fav_map[n++] = i;
-    }
+    fav_items[n++] = (menu_item_t){.icon = IC_PLUS, .str = S_DICE_SAVE_NEW, .value = fav_value, .select = fav_add};
+    for (int i = 0; i < saved.n; i++)
+        fav_items[n++] = (menu_item_t){.icon = IC_STAR, .str = -1, .text = saved.e[i].name, .value = fav_value, .select = fav_open};
     fav_menu.count = n;
-    if (!n) {
-        fav_empty = ui_label(root, &font_m, C_DIM, T(S_DICE_NO_FAVS));
-        lv_obj_set_width(fav_empty, 320);
-        lv_label_set_long_mode(fav_empty, LV_LABEL_LONG_WRAP);
-        lv_obj_center(fav_empty);
-        return;
-    }
+    if (fav_menu.sel >= n) fav_menu.sel = n - 1;
+    if (fav_menu.sel < 0) fav_menu.sel = 0;
     scr_menu.enter(root, &fav_menu);
 }
-static void fav_leave(void) { if (fav_menu.count) scr_menu.leave(); }
-static bool fav_event(ev_t e, int x, int y) { return fav_menu.count && scr_menu.event(e, x, y); }
-static void fav_tick(void) { if (fav_menu.count) scr_menu.tick(); }
+static void fav_leave(void) { scr_menu.leave(); }
+static bool fav_event(ev_t e, int x, int y) { return scr_menu.event(e, x, y); }
+static void fav_tick(void) { scr_menu.tick(); }
 const screen_t scr_dice_favs = {"dice-favs", fav_enter, fav_leave, fav_event, fav_tick, 0};
+
+// back to the dice, whatever is open on top of them
+static void to_dice(void)
+{
+    for (int k = 0; k < 8 && ui_current() != &scr_dice; k++) ui_pop();
+}
+
+static void one_roll(void)
+{
+    if (one_i >= saved.n) return;
+    g_set.dice = dice_clamp(saved.e[one_i].spec);
+    fix_type();
+    have_last = false;
+    settings_mark();
+    roll_on_enter = true;
+    to_dice();
+}
+static void one_value(char *b, int n)
+{
+    if (one_i >= saved.n) { b[0] = 0; return; }
+    char e[24];
+    dice_format(&saved.e[one_i].spec, e, sizeof(e));
+    snprintf(b, n, "%s  \xC2\xB7  %s%s", saved.e[one_i].name, e, mode_tags[saved.e[one_i].spec.mode % DICE_MODES]);
+}
+static void one_rename(void) { ask_name(one_i); }
+static void one_replace(void)
+{
+    if (one_i >= saved.n) return;
+    saved.e[one_i].spec = dice_clamp(g_set.dice);
+    saved_save();
+    ui_toast(T(S_DICE_UPDATED));
+}
+static void one_move(int d)
+{
+    int j = dsaved_move(&saved, one_i, d);
+    if (j == one_i) return;
+    one_i = j;
+    fav_menu.sel = j + 1;
+    saved_save();
+}
+static void one_up(void) { one_move(-1); }
+static void one_down(void) { one_move(1); }
+static void one_delete(void)
+{
+    dsaved_del(&saved, one_i);
+    saved_save();
+    ui_toast(T(S_DELETED));
+    ui_pop();
+}
+
+static const menu_item_t one_items[] = {
+    {IC_DICE_D20, S_DICE_ROLL_IT, NULL, one_value, one_roll},
+    {IC_KEYBOARD, S_RENAME, NULL, NULL, one_rename},
+    {IC_SAVE, S_DICE_REPLACE, NULL, v_cur, one_replace, .confirm = true},
+    {IC_LEFT, S_MOVE_UP, NULL, NULL, one_up},
+    {IC_RIGHT, S_MOVE_DOWN, NULL, NULL, one_down},
+    {IC_TRASH, S_ACT_DELETE, NULL, NULL, one_delete, .confirm = true},
+};
+static menu_t one_menu = {S_DICE_FAVS, one_items, sizeof(one_items) / sizeof(one_items[0]), 0};
+
+static void one_enter(lv_obj_t *root, void *arg)
+{
+    if (one_i >= saved.n) one_i = saved.n ? saved.n - 1 : 0;
+    scr_menu.enter(root, &one_menu);
+}
+static void one_leave(void) { scr_menu.leave(); }
+static bool one_event(ev_t e, int x, int y) { return scr_menu.event(e, x, y); }
+static void one_tick(void) { scr_menu.tick(); }
+const screen_t scr_dice_one = {"dice-saved", one_enter, one_leave, one_event, one_tick, 0};
 
 /* ---------------- history ---------------- */
 
-static menu_item_t h_items[HIST_MAX];
-static char h_text[HIST_MAX][24];
+static menu_item_t h_items[DHIST_MAX];
+static char h_text[DHIST_MAX][24];
 static menu_t h_menu = {S_DICE_HISTORY, h_items, 0, 0};
 
 static void h_value(char *b, int n)
 {
-    const hist_t *h = &hist[h_menu.sel];
+    const dice_hist_entry_t *h = &hist.e[h_menu.sel];
     char d[64];
     if (h->res.dh != DH_NONE) {
         snprintf(b, n, "%s  \xC2\xB7  %d + %d", T(h->res.dh == DH_CRIT ? S_DH_CRIT : h->res.dh == DH_HOPE ? S_DH_WITH_HOPE : S_DH_WITH_FEAR),
@@ -611,15 +923,16 @@ static void h_value(char *b, int n)
 
 static void h_enter(lv_obj_t *root, void *arg)
 {
-    for (int i = 0; i < hist_n; i++) {
+    hist_load();
+    for (int i = 0; i < hist.n; i++) {
         char b[16];
-        dice_format(&hist[i].spec, b, sizeof(b));
-        snprintf(h_text[i], sizeof(h_text[i]), "%d  \xC2\xB7  %s%s", hist[i].res.total, b, mode_tags[hist[i].spec.mode % DICE_MODES]);
+        dice_format(&hist.e[i].spec, b, sizeof(b));
+        snprintf(h_text[i], sizeof(h_text[i]), "%d  \xC2\xB7  %s%s", hist.e[i].res.total, b, mode_tags[hist.e[i].spec.mode % DICE_MODES]);
         h_items[i] = (menu_item_t){.icon = i ? IC_HISTORY : IC_DICE_D20, .str = -1, .text = h_text[i], .value = h_value};
     }
-    h_menu.count = hist_n;
+    h_menu.count = hist.n;
     h_menu.sel = 0;
-    if (!hist_n) {
+    if (!hist.n) {
         lv_obj_t *l = ui_label(root, &font_m, C_DIM, T(S_DICE_NO_HISTORY));
         lv_obj_center(l);
         return;

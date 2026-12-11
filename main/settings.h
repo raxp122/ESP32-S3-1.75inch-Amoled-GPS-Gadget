@@ -73,13 +73,16 @@ typedef struct {
     // optional hardware (hw.h)
     uint8_t  hw_no_speaker;     // 1: no speaker wired (apps that only make sound leave home)
     uint8_t  hw_gps;            // HW_GPS_AUTO / _YES / _NO (core.h)
+    // dice
+    uint8_t  dice_off_min;      // the dice screen goes off after this many idle minutes (0 = 5, 255 = never)
+    uint8_t  dice_fw_init;      // dice firmware: its own defaults applied once (battery guard at 20 %)
 } settings_t;
 
 extern settings_t g_set;
 
 // the bytes really used (no padding at the end): what is saved, so that a field added later
 // never reads an old padding byte. Keep it on the last field.
-#define SETTINGS_LEN (offsetof(settings_t, hw_gps) + sizeof(uint8_t))
+#define SETTINGS_LEN (offsetof(settings_t, dice_fw_init) + sizeof(uint8_t))
 
 void settings_load(void);
 // other data kept in the NVS next to the settings (a blob of exactly len bytes; len 0 erases)

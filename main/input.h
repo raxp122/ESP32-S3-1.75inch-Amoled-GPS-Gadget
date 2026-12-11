@@ -20,12 +20,16 @@ typedef enum {
     EV_BOOT_CLICK,
     EV_BOOT_LONG,      // BOOT held 2 s
     EV_PWR_CLICK,
-    EV_PWR_LONG,       // PWR held 5 s: power off
+    EV_PWR_LONG,       // PWR held PWR_LONG_MS: power off
     EV_TOUCH_UP,       // the finger left (after EV_TOUCH_DOWN; before the tap or swipe it made)
 } ev_t;
 
 #define BOOT_LONG_MS     2000
+#ifdef AMULET_DICE
+#define PWR_LONG_MS      8000   // the dice firmware: a longer hold, no power off by accident at the table
+#else
 #define PWR_LONG_MS      5000
+#endif
 #define HOLD_SHOW_MS     600    // a hold longer than this shows its progress ring
 
 typedef void (*ev_handler_t)(ev_t ev, int x, int y);

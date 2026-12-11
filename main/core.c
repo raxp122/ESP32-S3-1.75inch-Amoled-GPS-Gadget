@@ -719,6 +719,105 @@ void dice_breakdown(const dice_result_t *r, char *b, size_t n)
         o += snprintf(b + o, n - o, r->kept[i] ? "%s%d" : "%s(%d)", i ? " " : "", r->val[i]);
 }
 
+/* ---- saved rolls, history, taps ---- */
+
+void dsaved_name(char *dst, const char *src, const dice_spec_t *spec)
+{
+    while (src && (*src == ' ' || *src == '\t')) src++;
+    size_t n = src ? strlen(src) : 0;
+    while (n && (src[n - 1] == ' ' || src[n - 1] == '\t')) n--;
+    if (n > DSAVED_NAME - 1) {
+        n = DSAVED_NAME - 1;
+        while (n && ((unsigned char)src[n] & 0xC0) == 0x80) n--;   // not inside a UTF-8 character
+    }
+    for (size_t i = 0; i < n; i++) dst[i] = (unsigned char)src[i] < 0x20 ? ' ' : src[i];
+    dst[n] = 0;
+    if (!n) dice_format(spec, dst, DSAVED_NAME);
+}
+
+int dsaved_add(dice_saved_list_t *l, const char *name, const dice_spec_t *spec)
+{
+    if (l->n >= DSAVED_MAX) return -1;
+    dice_saved_t *e = &l->e[l->n];
+    e->spec = dice_clamp(*spec);
+    dsaved_name(e->name, name, &e->spec);
+    return l->n++;
+}
+
+void dsaved_del(dice_saved_list_t *l, int i)
+{
+    if (i < 0 || i >= l->n) return;
+    memmove(&l->e[i], &l->e[i + 1], sizeof(dice_saved_t) * (l->n - i - 1));
+    l->n--;
+    memset(&l->e[l->n], 0, sizeof(dice_saved_t));
+}
+
+int dsaved_move(dice_saved_list_t *l, int i, int dir)
+{
+    int j = i + (dir < 0 ? -1 : 1);
+    if (i < 0 || i >= l->n || j < 0 || j >= l->n) return i;
+    dice_saved_t t = l->e[i];
+    l->e[i] = l->e[j];
+    l->e[j] = t;
+    return j;
+}
+
+static bool spec_eq(const dice_spec_t *a, const dice_spec_t *b)
+{
+    dice_spec_t x = dice_clamp(*a), y = dice_clamp(*b);
+    if (dice_is_dh(&x) && dice_is_dh(&y)) return x.mode == y.mode && x.mod == y.mod;
+    return x.count == y.count && x.sides == y.sides && x.mod == y.mod && x.mode == y.mode && x.drop_lowest == y.drop_lowest;
+}
+
+int dsaved_find(const dice_saved_list_t *l, const dice_spec_t *spec)
+{
+    for (int i = 0; i < l->n; i++)
+        if (spec_eq(&l->e[i].spec, spec)) return i;
+    return -1;
+}
+
+void dsaved_fix(dice_saved_list_t *l)
+{
+    if (l->n > DSAVED_MAX) l->n = 0;
+    for (int i = 0; i < l->n; i++) {
+        l->e[i].spec = dice_clamp(l->e[i].spec);
+        l->e[i].name[DSAVED_NAME - 1] = 0;
+        if (!l->e[i].name[0]) dice_format(&l->e[i].spec, l->e[i].name, DSAVED_NAME);
+    }
+}
+
+void dhist_push(dice_hist_t *h, const dice_spec_t *spec, const dice_result_t *r)
+{
+    if (h->n > DHIST_MAX) h->n = 0;
+    memmove(&h->e[1], &h->e[0], sizeof(dice_hist_entry_t) * (DHIST_MAX - 1));
+    h->e[0].spec = *spec;
+    h->e[0].res = *r;
+    if (h->n < DHIST_MAX) h->n++;
+}
+
+int tap_burst_add(tap_burst_t *b, uint32_t now, int x, int y)
+{
+    int dx = x - b->x, dy = y - b->y;
+    if (b->n && now - b->t <= TAPS_GAP_MS && dx * dx + dy * dy <= TAPS_DIST * TAPS_DIST) b->n++;
+    else b->n = 1;
+    b->t = now;
+    b->x = x;
+    b->y = y;
+    return b->n;
+}
+
+int game_screen_state(uint32_t idle_ms, uint32_t dim_ms, uint32_t off_ms)
+{
+    if (off_ms && idle_ms >= off_ms) return GAME_OFF;
+    return idle_ms >= dim_ms ? GAME_DIM : GAME_BRIGHT;
+}
+
+uint32_t game_off_ms(uint8_t m)
+{
+    if (m == 255) return 0;
+    return (m ? m : 5) * 60u * 1000u;
+}
+
 const uint8_t dstat_sides[DSTAT_TYPES] = {4, 6, 8, 10, 12, 20, 100};
 
 int dstat_type(int sides)

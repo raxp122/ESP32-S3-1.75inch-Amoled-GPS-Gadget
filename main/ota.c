@@ -27,7 +27,11 @@
 static const char *TAG = "ota";
 
 #define URL_VERSION "https://github.com/" OTA_REPO "/releases/latest/download/version.json"
+#ifdef AMULET_DICE
+#define URL_APP     "https://github.com/" OTA_REPO "/releases/latest/download/amulet-dice-app.bin"
+#else
 #define URL_APP     "https://github.com/" OTA_REPO "/releases/latest/download/amulet-app.bin"
+#endif
 
 static volatile ota_state_t state = OTA_IDLE;
 static volatile int progress;

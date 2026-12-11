@@ -350,6 +350,18 @@ typedef enum {
     S_HW_AUTO_FOUND,
     S_HW_AUTO_NONE,
     S_HW_SUM,
+    S_DICE_NAME,
+    S_DICE_SAVE_NEW,
+    S_DICE_ROLL_IT,
+    S_RENAME,
+    S_DICE_REPLACE,
+    S_MOVE_UP,
+    S_MOVE_DOWN,
+    S_DICE_FULL,
+    S_DICE_UPDATED,
+    S_DICE_OFF,
+    S_DICE_N_SAVED,
+    S_DICE_N_ROLLS,
     S_COUNT
 } str_t;
 
