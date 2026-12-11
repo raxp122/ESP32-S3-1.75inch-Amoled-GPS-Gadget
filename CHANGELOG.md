@@ -5,6 +5,10 @@ number of the published release (`0.1.<build>`).
 
 ## Next
 
+- Bug report: always through the pendant's own hotspot. On the home Wi-Fi it showed the
+  pendant's address there, unreachable from a phone on mobile data or another network. The
+  phone joins with the QR code and the page opens by itself with the report (the PIN is added
+  for phones on the hotspot); the page reminds to go back to the usual Wi-Fi to send it.
 - **Bug report page on the pendant** (Info › Report a problem, or a tap on Last restart): a QR
   code opens a page served by the pendant itself (home Wi-Fi or its hotspot, PIN in the
   address) with the whole report as text, Copy all / Share as a file / Save file: version,

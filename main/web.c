@@ -32,6 +32,8 @@
 #include "esp_http_server.h"
 #include "esp_log.h"
 #include "esp_random.h"
+#include "lwip/sockets.h"
+#include "lwip/inet.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -126,8 +128,34 @@ static void json_str(char *dst, int n, const char *s)   // appends "s" escaped
 
 /* ---------------- pages ---------------- */
 
+// the request came in through the hotspot (not the home network)
+static bool via_hotspot(httpd_req_t *r)
+{
+    struct sockaddr_storage a;
+    socklen_t n = sizeof(a);
+    if (getsockname(httpd_req_to_sockfd(r), (struct sockaddr *)&a, &n) != 0) return false;
+    uint32_t ip = 0;
+    if (a.ss_family == AF_INET) ip = ((struct sockaddr_in *)&a)->sin_addr.s_addr;
+    else if (a.ss_family == AF_INET6) memcpy(&ip, &((struct sockaddr_in6 *)&a)->sin6_addr.s6_addr[12], 4);   // IPv4-mapped
+    return ip == ipaddr_addr(WIFI_AP_IP);
+}
+
+// the bug report through the hotspot: the page with the PIN in its address, so it opens by
+// itself (the hotspot only runs while the report screen is open in the owner's hand)
+static esp_err_t to_report(httpd_req_t *r)
+{
+    char loc[40];
+    snprintf(loc, sizeof(loc), "http://" WIFI_AP_IP "/?k=%s", pin);
+    httpd_resp_set_status(r, "302 Found");
+    httpd_resp_set_hdr(r, "Location", loc);
+    httpd_resp_set_hdr(r, "Cache-Control", "no-store");
+    return httpd_resp_send(r, NULL, 0);
+}
+
 static esp_err_t h_page(httpd_req_t *r)
 {
+    char k[8];
+    if (mode == WEB_DIAG && !get_query(r, "k", k, sizeof(k)) && via_hotspot(r)) return to_report(r);
     seen = true;
     httpd_resp_set_type(r, "text/html; charset=utf-8");
     httpd_resp_set_hdr(r, "Cache-Control", "no-store");
@@ -139,6 +167,7 @@ static esp_err_t h_page(httpd_req_t *r)
 static esp_err_t h_any(httpd_req_t *r)
 {
     if (!wifi_mgr_ap_on()) return httpd_resp_send_404(r);
+    if (mode == WEB_DIAG && via_hotspot(r)) return to_report(r);
     httpd_resp_set_status(r, "302 Found");
     httpd_resp_set_hdr(r, "Location", "http://" WIFI_AP_IP "/");
     return httpd_resp_send(r, NULL, 0);

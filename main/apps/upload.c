@@ -1,8 +1,9 @@
 // upload.c - "Upload": shows the address (QR) and the PIN of the upload page. On the home
 // Wi-Fi the page is at the board's IP; without Wi-Fi the board opens its own hotspot and the
 // QR first joins it. The server runs only while this screen is open.
-// The same screen with arg (void *)WEB_DIAG serves the bug report page (Info): the PIN is in
-// the address of the QR code, so scanning it is enough.
+// The same screen with arg (void *)WEB_DIAG serves the bug report page (Info), always through
+// the hotspot: the phone joins it with the QR code and the page opens by itself (the PIN is in
+// the address it is sent to).
 #include "ui.h"
 #include "media.h"
 #include "sd.h"
@@ -64,7 +65,9 @@ static void enter(lv_obj_t *root, void *arg)
         return;
     }
     if (web_mode() != wmode) {
-        own_ap = wifi_mgr_state() != WIFI_CONNECTED;
+        // the report always through the pendant's own hotspot: it must work wherever the phone
+        // is (mobile data, another network) and when the Wi-Fi is the thing that goes wrong
+        own_ap = wmode == WEB_DIAG || wifi_mgr_state() != WIFI_CONNECTED;
         if (own_ap) wifi_mgr_ap_start();
         web_start(wmode);
         qr_is_url = false;
