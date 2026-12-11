@@ -401,3 +401,32 @@ int  koch_pick(const koch_t *k, int prev, uint32_t (*rnd)(void));
 // counts an answer: true when it opened a new letter
 bool koch_answer(koch_t *k, int idx, bool right);
 int  koch_recent_pct(const koch_t *k);
+
+/* ---------------- optional hardware ---------------- */
+// Not every pendant has the speaker and the GPS wired. The speaker cannot be detected (the
+// codec is on every board, the speaker only hangs off its amplifier): a setting says it. The
+// GPS can (it answers on I2C): automatic, or forced by a setting.
+enum { HW_SPEAKER = 1, HW_GPS = 2 };                       // what an app needs (bits)
+enum { HW_GPS_AUTO = 0, HW_GPS_YES, HW_GPS_NO };           // the GPS setting
+enum { HW_FOUND_UNKNOWN = 0, HW_FOUND_YES, HW_FOUND_NO };  // what the detection found
+// the hardware there, as HW_* bits. In automatic mode a GPS not checked yet counts as there.
+int  hw_present(bool no_speaker, int gps_setting, int gps_found);
+bool hw_app_shown(int needs, int present);
+
+/* ---------------- log ring ---------------- */
+// The last log lines, kept in memory that survives a restart (not a power off), so a crash
+// report can show what happened before it. The ring is checked before use: after a power on
+// the memory holds noise.
+typedef struct {
+    uint32_t magic;
+    uint32_t head;     // where the next byte goes
+    uint32_t len;      // bytes held (<= size)
+    uint32_t size;
+} logring_t;
+#define LOGRING_MAGIC 0x4C4F4752u
+void logring_init(logring_t *r, uint32_t size);
+bool logring_valid(const logring_t *r, uint32_t size);
+void logring_add(logring_t *r, char *buf, const char *s, size_t n);
+// the content oldest first, starting after the first new line when the start was overwritten
+// (no half line); returns the bytes written (out is not NUL-terminated)
+size_t logring_copy(const logring_t *r, const char *buf, char *out, size_t n);

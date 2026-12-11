@@ -810,8 +810,56 @@ static void test_morse(void)
     CHECK(k.level == 3);
 }
 
+static void test_hw(void)
+{
+    // the speaker: only the setting
+    CHECK(hw_present(false, HW_GPS_AUTO, HW_FOUND_UNKNOWN) == (HW_SPEAKER | HW_GPS));
+    CHECK(hw_present(true, HW_GPS_AUTO, HW_FOUND_YES) == HW_GPS);
+    // the GPS: automatic follows the detection (not checked yet: there), forced either way
+    CHECK(hw_present(false, HW_GPS_AUTO, HW_FOUND_NO) == HW_SPEAKER);
+    CHECK(hw_present(false, HW_GPS_YES, HW_FOUND_NO) == (HW_SPEAKER | HW_GPS));
+    CHECK(hw_present(false, HW_GPS_NO, HW_FOUND_YES) == HW_SPEAKER);
+    CHECK(hw_present(true, HW_GPS_NO, HW_FOUND_YES) == 0);
+    // apps: shown when everything they need is there
+    CHECK(hw_app_shown(0, 0));
+    CHECK(hw_app_shown(HW_SPEAKER, HW_SPEAKER | HW_GPS));
+    CHECK(!hw_app_shown(HW_SPEAKER, HW_GPS));
+    CHECK(!hw_app_shown(HW_GPS, HW_SPEAKER));
+    CHECK(!hw_app_shown(HW_SPEAKER | HW_GPS, HW_SPEAKER));
+}
+
+static void test_logring(void)
+{
+    char buf[16], out[32];
+    logring_t r;
+    memset(&r, 0x5A, sizeof(r));   // noise after a power on
+    CHECK(!logring_valid(&r, sizeof(buf)));
+    logring_init(&r, sizeof(buf));
+    CHECK(logring_valid(&r, sizeof(buf)) && !logring_valid(&r, 32));
+    CHECK(logring_copy(&r, buf, out, sizeof(out)) == 0);
+    logring_add(&r, buf, "ab\ncd\n", 6);
+    size_t n = logring_copy(&r, buf, out, sizeof(out));
+    CHECK(n == 6 && !memcmp(out, "ab\ncd\n", 6));
+    // wrapping: the oldest bytes go, and the cut line with them
+    logring_add(&r, buf, "efgh\nijklm\n", 11);   // 17 bytes in a ring of 16
+    n = logring_copy(&r, buf, out, sizeof(out));
+    CHECK(n == 14 && !memcmp(out, "cd\nefgh\nijklm\n", 14));
+    // more than the ring at once: only the end
+    logring_add(&r, buf, "0123456789abcdefghij\n", 21);
+    CHECK(logring_valid(&r, sizeof(buf)) && r.len == 16);
+    n = logring_copy(&r, buf, out, sizeof(out));
+    CHECK(n == 15 && !memcmp(out, "6789abcdefghij\n", 15));
+    // a short output keeps the newest bytes
+    logring_init(&r, sizeof(buf));
+    logring_add(&r, buf, "hello\nworld\n", 12);
+    n = logring_copy(&r, buf, out, 6);
+    CHECK(n == 6 && !memcmp(out, "world\n", 6));
+}
+
 int main(void)
 {
+    test_hw();
+    test_logring();
     test_morse();
     test_timers();
     test_sound();

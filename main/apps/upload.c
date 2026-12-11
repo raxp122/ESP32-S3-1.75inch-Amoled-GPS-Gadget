@@ -1,17 +1,21 @@
 // upload.c - "Upload": shows the address (QR) and the PIN of the upload page. On the home
 // Wi-Fi the page is at the board's IP; without Wi-Fi the board opens its own hotspot and the
 // QR first joins it. The server runs only while this screen is open.
+// The same screen with arg (void *)WEB_DIAG serves the bug report page (Info): the PIN is in
+// the address of the QR code, so scanning it is enough.
 #include "ui.h"
 #include "media.h"
 #include "sd.h"
 #include "web.h"
 #include "wifi_mgr.h"
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
 static lv_obj_t *qr, *qr_box, *url_l, *pin_l, *state_l, *hint_l;
 static bool own_ap, qr_is_url;
-static char url[48], qr_data[96];
+static char url[64], host[24], qr_data[96];
+static web_mode_t wmode = WEB_UPLOAD;
 
 static void set_qr(const char *data)
 {
@@ -38,7 +42,7 @@ static void update(void)
     char s[96] = "", t[64];
     if (web_progress() >= 0) {
         snprintf(s, sizeof(s), IC_DOWNLOAD "  %d%%", web_progress());
-    } else if (web_uploads()) {
+    } else if (wmode == WEB_UPLOAD && web_uploads()) {
         snprintf(t, sizeof(t), T(S_UPLOAD_COUNT), web_uploads());
         snprintf(s, sizeof(s), IC_CHECK "  %s", t);
     } else if (web_client_seen()) {
@@ -49,22 +53,25 @@ static void update(void)
 
 static void enter(lv_obj_t *root, void *arg)
 {
-    lv_obj_t *t = ui_label(root, &font_s, ui_accent(), T(S_APP_UPLOAD));
+    wmode = arg ? (web_mode_t)(intptr_t)arg : WEB_UPLOAD;
+    lv_obj_t *t = ui_label(root, &font_s, ui_accent(), T(wmode == WEB_DIAG ? S_REPORT : S_APP_UPLOAD));
     lv_obj_align(t, LV_ALIGN_TOP_MID, 0, 50);
-    if (!sd_ok()) {
+    if (wmode == WEB_UPLOAD && !sd_ok()) {
         lv_obj_t *l = ui_label(root, &font_m, C_DIM, T(S_GALLERY_NO_SD));
         lv_obj_set_width(l, 320);
         lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
         lv_obj_center(l);
         return;
     }
-    if (web_mode() != WEB_UPLOAD) {
+    if (web_mode() != wmode) {
         own_ap = wifi_mgr_state() != WIFI_CONNECTED;
         if (own_ap) wifi_mgr_ap_start();
-        web_start(WEB_UPLOAD);
+        web_start(wmode);
         qr_is_url = false;
     }
-    snprintf(url, sizeof(url), "http://%s/", own_ap ? WIFI_AP_IP : wifi_mgr_ip());
+    snprintf(host, sizeof(host), "%s", own_ap ? WIFI_AP_IP : wifi_mgr_ip());
+    if (wmode == WEB_DIAG) snprintf(url, sizeof(url), "http://%s/?k=%s", host, web_pin());
+    else snprintf(url, sizeof(url), "http://%s/", host);
 
     qr_box = lv_obj_create(root);
     lv_obj_remove_style_all(qr_box);
@@ -84,7 +91,7 @@ static void enter(lv_obj_t *root, void *arg)
     lv_obj_set_width(hint_l, 330);
     lv_label_set_long_mode(hint_l, LV_LABEL_LONG_DOT);
     lv_obj_align(hint_l, LV_ALIGN_CENTER, 0, 62);
-    url_l = ui_label(root, &font_s, ui_accent(), url + 7);   // without "http://"
+    url_l = ui_label(root, &font_s, ui_accent(), host);
     lv_obj_align(url_l, LV_ALIGN_CENTER, 0, 92);
     char p[16];
     snprintf(p, sizeof(p), "PIN  %s", web_pin());

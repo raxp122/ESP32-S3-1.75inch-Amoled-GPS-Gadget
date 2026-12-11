@@ -11,6 +11,9 @@
 // the ring (the ring runs Z to A clockwise); apps[] keeps its own order because the shortcut
 // setting stores an index into it.
 //
+// Apps that need hardware this pendant does not have (hw.h: speaker, GPS) are left out of the
+// ring; apps[] does not change, so saved indexes stay right.
+//
 // The ring follows the finger: sliding clockwise along the edge moves the icons clockwise.
 // No LVGL transforms (they force extra layers: slow, and they tear on this panel); the discs
 // change size directly.
@@ -20,12 +23,13 @@
 #include "settings.h"
 #include "wifi_mgr.h"
 #include "board.h"
+#include "hw.h"
 #include <ctype.h>
 #include <math.h>
 #include <stdio.h>
 #include <time.h>
 
-typedef struct { const char *icon; int name; const screen_t *scr; } app_t;
+typedef struct { const char *icon; int name; const screen_t *scr; int needs; } app_t;
 static const app_t apps[] = {
     {IC_GEM, S_APP_PENDANT, NULL},
     {IC_IMAGE, S_APP_GALLERY, &scr_gallery},
@@ -36,9 +40,9 @@ static const app_t apps[] = {
     {IC_INFO, S_APP_INFO, &scr_info},
     {IC_CALENDAR, S_APP_CALENDAR, &scr_calendar},   // new apps at the end: the shortcut setting keeps its index
     {IC_MAGIC, S_APP_TAROT, &scr_tarot},
-    {IC_WALK, S_APP_TRAIL, &scr_trail},
-    {IC_HOURGLASS, S_APP_TIMER, &scr_timer},
-    {IC_BOLT, S_APP_MORSE, &scr_morse},
+    {IC_WALK, S_APP_TRAIL, &scr_trail, HW_GPS},
+    {IC_HOURGLASS, S_APP_TIMER, &scr_timer, HW_SPEAKER},   // it rings: no use without sound
+    {IC_BOLT, S_APP_MORSE, &scr_morse, HW_SPEAKER},
 };
 #define N_APPS   (int)(sizeof(apps) / sizeof(apps[0]))
 #define RING_R   166
@@ -53,11 +57,12 @@ static int sel;            // virtual index: in loop mode it can be any integer
 static float pos;          // animated position, same units
 static lv_obj_t *disc[POOL], *ico[POOL], *line_l, *line_r, *time_l, *name_l, *sub_l, *short_d, *short_i;
 
-static int order[N_APPS];  // ring position -> index in apps[] (alphabetical)
-static int order_lang = -1;
+static int order[N_APPS];  // ring position -> index in apps[] (alphabetical, only the apps shown)
+static int n_vis = N_APPS; // apps in the ring
+static int order_lang = -1, order_hw = -1;
 
 static bool loop_mode(void) { return g_set.home_loop; }
-static int wrap(int v) { return ((v % N_APPS) + N_APPS) % N_APPS; }
+static int wrap(int v) { return ((v % n_vis) + n_vis) % n_vis; }
 
 static int name_cmp(const char *a, const char *b)
 {
@@ -70,10 +75,14 @@ static int name_cmp(const char *a, const char *b)
 
 static void sort_apps(void)
 {
-    if (order_lang == g_set.lang) return;
+    int hw = hw_now();
+    if (order_lang == g_set.lang && order_hw == hw) return;
     order_lang = g_set.lang;
-    for (int i = 0; i < N_APPS; i++) order[i] = i;
-    for (int i = 1; i < N_APPS; i++)   // insertion sort: a handful of names
+    order_hw = hw;
+    n_vis = 0;
+    for (int i = 0; i < N_APPS; i++)
+        if (hw_app_shown(apps[i].needs, hw)) order[n_vis++] = i;
+    for (int i = 1; i < n_vis; i++)   // insertion sort: a handful of names
         for (int j = i; j > 0 && name_cmp(T(apps[order[j]].name), T(apps[order[j - 1]].name)) > 0; j--) {
             int t = order[j];
             order[j] = order[j - 1];
@@ -81,24 +90,35 @@ static void sort_apps(void)
         }
 }
 
-int home_app_count(void) { return N_APPS; }
-const char *home_app_name(int i) { return T(apps[wrap(i)].name); }
+int home_app_count(void) { sort_apps(); return n_vis; }
+const char *home_app_name(int i) { return T(apps[i >= 0 && i < N_APPS ? i : HOME_SHORTCUT_DEFAULT].name); }
 int home_app_at(int p) { sort_apps(); return order[wrap(p)]; }
 int home_app_pos(int app)
 {
     sort_apps();
-    for (int p = 0; p < N_APPS; p++)
+    for (int p = 0; p < n_vis; p++)
         if (order[p] == app) return p;
     return 0;
 }
-static int shortcut(void) { return g_set.home_shortcut < N_APPS ? g_set.home_shortcut : HOME_SHORTCUT_DEFAULT; }
+static bool shown(int app)
+{
+    sort_apps();
+    for (int p = 0; p < n_vis; p++)
+        if (order[p] == app) return true;
+    return false;
+}
+// a shortcut to an app that is not in the ring (hardware missing) falls back to the default
+static int shortcut(void)
+{
+    return g_set.home_shortcut < N_APPS && shown(g_set.home_shortcut) ? g_set.home_shortcut : HOME_SHORTCUT_DEFAULT;
+}
 static int app_of(int v) { return order[wrap(v)]; }
 
 // half of the visible offsets: in loop mode an app never shows twice at the same time
 static float reach(void)
 {
     float r = HORIZON;
-    if (loop_mode() && (N_APPS - 1) / 2.0f + 0.5f < r) r = (N_APPS - 1) / 2.0f + 0.5f;
+    if (loop_mode() && (n_vis - 1) / 2.0f + 0.5f < r) r = (n_vis - 1) / 2.0f + 0.5f;
     return r;
 }
 
@@ -110,7 +130,7 @@ static void layout(void)
     for (int v = base - 4; v <= base + 5; v++) {
         float d = v - pos;
         if (fabsf(d) >= rr) continue;
-        if (!loop_mode() && (v < 0 || v >= N_APPS)) continue;   // past the end: empty
+        if (!loop_mode() && (v < 0 || v >= n_vis)) continue;   // past the end: empty
         int k = ((v % POOL) + POOL) % POOL;   // the same disc follows the same app while it moves
         int a = app_of(v);
         // the next app sits counter-clockwise: turning clockwise brings it to the top
@@ -187,7 +207,7 @@ static void refresh_text(void)
 static void go(int d)
 {
     int to = sel + d;
-    if (!loop_mode() && (to < 0 || to >= N_APPS)) return;   // stop mode: the end of the list
+    if (!loop_mode() && (to < 0 || to >= n_vis)) return;   // stop mode: the end of the list
     sel = to;
     lv_anim_t a;
     lv_anim_init(&a);
@@ -230,7 +250,7 @@ static void enter(lv_obj_t *root, void *arg)
     int keep = started ? app_of(sel) : 0;
     started = true;
     sort_apps();
-    sel = home_app_pos(keep);
+    sel = home_app_pos(keep);   // an app that left the ring: the first one
     pos = sel;
     line_l = tick_mark(root, 90 - 17);
     line_r = tick_mark(root, 90 + 17);
@@ -294,7 +314,12 @@ static bool event(ev_t e, int x, int y)
     }
 }
 
-static void tick(void) { refresh_text(); }
+static void tick(void)
+{
+    // the hardware changed (the GPS check finished, Settings > Hardware): a new ring
+    if (order_hw != hw_now()) { ui_rebuild(); return; }
+    refresh_text();
+}
 
 static void leave(void)
 {

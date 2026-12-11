@@ -27,6 +27,13 @@ over-the-air updates from the GitHub releases.
 
 The GPS of the -G variant is used by the Trail app (and kept in reset otherwise).
 
+**Optional hardware.** Apps that cannot work without a part leave the home ring when it is
+missing: **Timer** and **Morse** need the speaker, **Trail** needs the GPS. The GPS is detected
+by itself a few seconds after the start (the answer is remembered, so the next start already
+knows). The speaker cannot be detected (the codec is on every board, the speaker only hangs off
+its amplifier): say it in **Settings › System › Hardware**, where the GPS can also be forced
+on or off. Apps that only use them sometimes stay, without sound or position.
+
 ## Install
 
 ### First time: over USB
@@ -132,17 +139,28 @@ any app, Settings by default (Settings › Screen › Shortcut at the bottom).
 - **Dice**: tabletop dice for D&D, see below.
 - **Clock**: time from the internet (NTP), kept by the RTC.
 - **Settings**: Wi-Fi, screen (brightness, rotation 0/90/180/270 for how the board sits in the
-  case, accent colour, auto off), pendant, night, updates, language (Italian / English), time
-  zone, system.
-- **Info**: battery, power, microSD, network, firmware, memory, last restart. The last restart
-  says why (power on, switched off by battery / button / menu, crash, hang, voltage drop) and,
-  after a crash or a hang, which screen was open; a tap shows it as a QR code: a link to
-  `crash.html` on the web installer site, which shows the record as text with Copy and Share
-  buttons (the record travels in the `#` part of the link, never sent to a server). A long
-  record is split over a few codes (tap for the next): the page keeps the parts and joins them.
-  The record holds the screens before, uptime, the last input, the backtraces of both cores, the
-  exception registers, the crashed task's TCB and stack, free memory and the smallest free stack
-  of the main tasks. The crash addresses are decoded with the `amulet.elf` of the release:
+  case, accent colour, auto off), pendant, night, updates, sounds, language (Italian / English),
+  time zone, system (info, hardware: speaker and GPS, restart, power off, reset).
+- **Info**: battery, power, microSD, network, firmware, memory, last restart, bug report. The
+  last restart says why (power on, switched off by battery / button / menu, crash, hang, voltage
+  drop) and, after a crash or a hang, which screen was open. A tap on it (or on **Report a
+  problem**) opens the **bug report** page on the phone: the pendant shows a QR code (on the
+  home Wi-Fi, or through its own hotspot like Upload) and the page shows everything as text,
+  with Copy all, Share (as a file) and Save file:
+  - version and build, uptime and why the last start happened;
+  - the record of the last restart: the screens before, uptime, the last input, the backtraces
+    of both cores (16 and 6 return addresses), the exception registers, the crashed task's TCB
+    and stack, free memory and the smallest free stack of the main tasks;
+  - the state now: memory, every task with its smallest free stack, battery, microSD, Wi-Fi,
+    GPS, speaker, update partitions, main settings;
+  - the **log lines** of this run and of the run before (48 KB kept in a part of the PSRAM that
+    survives a restart), so a crash report shows what led to it;
+  - the reports saved after earlier crashes: after a crash, a hang, a watchdog or a voltage
+    drop the next start writes the record and the log to the microSD (`/amulet/.diag`, the
+    last 10).
+
+  The PIN is in the address of the QR code; a page opened another way asks for it. Crash
+  addresses are decoded with the `amulet.elf` of the release:
   `xtensa-esp32s3-elf-addr2line -pfiaCe amulet.elf <addresses>`. A stuck interface (no LVGL
   loop for 45 s) restarts the pendant instead of leaving it frozen.
 - **Calendar**: three concentric rings, see below.

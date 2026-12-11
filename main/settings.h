@@ -70,13 +70,16 @@ typedef struct {
     uint8_t  pomo_work;         // pomodoro minutes: work (0 = 25)
     uint8_t  pomo_short;        //                   short break (0 = 5)
     uint8_t  pomo_long;         //                   long break, every 4 sessions (0 = 15)
+    // optional hardware (hw.h)
+    uint8_t  hw_no_speaker;     // 1: no speaker wired (apps that only make sound leave home)
+    uint8_t  hw_gps;            // HW_GPS_AUTO / _YES / _NO (core.h)
 } settings_t;
 
 extern settings_t g_set;
 
 // the bytes really used (no padding at the end): what is saved, so that a field added later
 // never reads an old padding byte. Keep it on the last field.
-#define SETTINGS_LEN (offsetof(settings_t, pomo_long) + sizeof(uint8_t))
+#define SETTINGS_LEN (offsetof(settings_t, hw_gps) + sizeof(uint8_t))
 
 void settings_load(void);
 // other data kept in the NVS next to the settings (a blob of exactly len bytes; len 0 erases)

@@ -1535,3 +1535,57 @@ bool koch_answer(koch_t *k, int idx, bool right)
     }
     return false;
 }
+
+/* ---------------- optional hardware ---------------- */
+
+int hw_present(bool no_speaker, int gps_setting, int gps_found)
+{
+    int p = no_speaker ? 0 : HW_SPEAKER;
+    if (gps_setting == HW_GPS_YES || (gps_setting == HW_GPS_AUTO && gps_found != HW_FOUND_NO)) p |= HW_GPS;
+    return p;
+}
+
+bool hw_app_shown(int needs, int present) { return (needs & present) == needs; }
+
+/* ---------------- log ring ---------------- */
+
+void logring_init(logring_t *r, uint32_t size)
+{
+    r->head = r->len = 0;
+    r->size = size;
+    r->magic = LOGRING_MAGIC;
+}
+
+bool logring_valid(const logring_t *r, uint32_t size)
+{
+    return r->magic == LOGRING_MAGIC && r->size == size && r->head < size && r->len <= size;
+}
+
+void logring_add(logring_t *r, char *buf, const char *s, size_t n)
+{
+    if (n >= r->size) { s += n - (r->size - 1); n = r->size - 1; }   // only the end fits
+    while (n) {
+        size_t k = r->size - r->head;
+        if (k > n) k = n;
+        memcpy(buf + r->head, s, k);
+        r->head = (r->head + k) % r->size;
+        r->len = r->len + k > r->size ? r->size : r->len + k;
+        s += k;
+        n -= k;
+    }
+}
+
+size_t logring_copy(const logring_t *r, const char *buf, char *out, size_t n)
+{
+    uint32_t start = (r->head + r->size - r->len) % r->size, len = r->len;
+    if (len == r->size) {   // wrapped: the oldest line is cut, skip to the next one
+        uint32_t i = 0;
+        while (i < len && buf[(start + i) % r->size] != '\n') i++;
+        if (i < len) i++;
+        start = (start + i) % r->size;
+        len -= i;
+    }
+    if (len > n) { start = (start + len - n) % r->size; len = n; }
+    for (uint32_t i = 0; i < len; i++) out[i] = buf[(start + i) % r->size];
+    return len;
+}

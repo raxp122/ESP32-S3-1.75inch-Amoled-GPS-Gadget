@@ -13,6 +13,8 @@
 #include "freertos/idf_additions.h"
 #include "esp_heap_caps.h"
 #include "esp_memory_utils.h"
+#include "core.h"
+#include <stdarg.h>
 #include "esp_private/panic_internal.h"
 #include "xtensa_context.h"
 #include "esp_cpu_utils.h"
@@ -22,8 +24,8 @@
 
 static const char *TAG = "diag";
 
-#define MAGIC 0xD1A6C0E1u   // a new layout: a new magic (the old record is not read)
-#define N_PC 10
+#define MAGIC 0xD1A6C0E2u   // a new layout: a new magic (the old record is not read)
+#define N_PC 16
 #define N_OPC 6
 #define N_SCR 3
 // tasks whose stack is watched (the smallest free stack seen, every 15 s and at the crash)
@@ -61,6 +63,49 @@ static rec_t last;                  // the run before
 static bool last_ok;
 static volatile uint32_t beats;
 
+// the log lines of this run, in PSRAM kept over a restart (EXT_RAM_NOINIT_ATTR): after a crash
+// the next start reads them back for the report
+#define LOG_SIZE (48 * 1024)
+static EXT_RAM_NOINIT_ATTR struct { logring_t r; char buf[LOG_SIZE]; } lr;
+static portMUX_TYPE lr_mux = portMUX_INITIALIZER_UNLOCKED;
+static char *prev_log;              // the lines of the run before (PSRAM), when it did not power off
+static size_t prev_len;
+
+static int log_hook(const char *fmt, va_list ap)
+{
+    char line[256];
+    va_list c;
+    va_copy(c, ap);
+    int n = vsnprintf(line, sizeof(line), fmt, ap);
+    if (n > 0) {
+        size_t k = n < (int)sizeof(line) ? (size_t)n : sizeof(line) - 1;
+        portENTER_CRITICAL_SAFE(&lr_mux);
+        logring_add(&lr.r, lr.buf, line, k);
+        portEXIT_CRITICAL_SAFE(&lr_mux);
+        if (n < (int)sizeof(line)) fputs(line, stdout);
+        else n = vprintf(fmt, c);   // too long for the line buffer: the console still gets it all
+    }
+    va_end(c);
+    return n;
+}
+
+const char *diag_prev_log(size_t *len)
+{
+    *len = prev_len;
+    return prev_log;
+}
+
+size_t diag_log_copy(char *out, size_t n)
+{
+    // the ring header under the lock, the bytes without it: a line written meanwhile can come
+    // out garbled, nothing worse
+    logring_t r;
+    portENTER_CRITICAL_SAFE(&lr_mux);
+    r = lr.r;
+    portEXIT_CRITICAL_SAFE(&lr_mux);
+    return logring_copy(&r, lr.buf, out, n);
+}
+
 void diag_boot(void)
 {
     esp_reset_reason_t r = esp_reset_reason();
@@ -76,6 +121,20 @@ void diag_boot(void)
     }
     memset(&rec, 0, sizeof(rec));
     rec.magic = MAGIC;
+    // the log of the run before: kept unless the board was off (then the memory holds noise)
+    if (r != ESP_RST_POWERON && logring_valid(&lr.r, LOG_SIZE)) {
+        prev_log = heap_caps_malloc(LOG_SIZE, MALLOC_CAP_SPIRAM);
+        if (prev_log) prev_len = logring_copy(&lr.r, lr.buf, prev_log, LOG_SIZE);
+    }
+    logring_init(&lr.r, LOG_SIZE);
+    esp_log_set_vprintf(log_hook);
+}
+
+bool diag_last_abnormal(void)
+{
+    esp_reset_reason_t r = esp_reset_reason();
+    return (last_ok && (last.panicked || last.hang)) || r == ESP_RST_PANIC || r == ESP_RST_INT_WDT ||
+           r == ESP_RST_TASK_WDT || r == ESP_RST_WDT || r == ESP_RST_BROWNOUT;
 }
 
 static uint32_t now_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
@@ -112,6 +171,7 @@ void diag_screen(const char *name)
     }
     copy(rec.screen, sizeof(rec.screen), name);
     rec.scr_ms = now_ms();
+    ESP_LOGI(TAG, "screen %s", rec.screen);
     sample();
 }
 

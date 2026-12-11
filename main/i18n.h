@@ -339,6 +339,17 @@ typedef enum {
     S_MO_LESSON_V,
     S_MO_FREE_V,
     S_MO_TEXT_V,
+    S_REPORT,
+    S_REPORT_SAVED,
+    S_REPORT_OPEN,
+    S_HARDWARE,
+    S_SPEAKER,
+    S_YES,
+    S_NO,
+    S_HW_AUTO,
+    S_HW_AUTO_FOUND,
+    S_HW_AUTO_NONE,
+    S_HW_SUM,
     S_COUNT
 } str_t;
 

@@ -5,6 +5,22 @@ number of the published release (`0.1.<build>`).
 
 ## Next
 
+- **Bug report page on the pendant** (Info › Report a problem, or a tap on Last restart): a QR
+  code opens a page served by the pendant itself (home Wi-Fi or its hotspot, PIN in the
+  address) with the whole report as text, Copy all / Share as a file / Save file: version,
+  the record of the last restart, the state now (memory, every task and its free stack,
+  battery, microSD, Wi-Fi, GPS, partitions, settings) and the log lines of this run and of the
+  run before. It replaces the QR codes to `crash.html` (removed; they could not hold much, and
+  a second code scanned in the same Safari tab showed the first one again).
+- The log of each run is kept in PSRAM that survives a restart (48 KB, `EXT_RAM_NOINIT_ATTR`):
+  after a crash the report shows what happened before it. After a crash, a hang, a watchdog or
+  a voltage drop the next start also saves the report to the microSD (`/amulet/.diag`, last 10).
+- The crash record keeps 16 return addresses of the crashed core (was 10); screen changes go
+  into the log.
+- **Optional hardware**: Settings › System › Hardware says whether a speaker is wired and
+  whether there is a GPS (automatic by default: the GPS is probed a few seconds after the start
+  and the answer remembered). Timer and Morse leave the home ring without a speaker, Trail
+  without a GPS; a home shortcut to a hidden app falls back to Settings.
 - Info › Last restart: the QR code is now a link to a page of the web installer
   (`crash.html`) that shows the record as text with Copy and Share buttons. The plain record,
   full of digits, made the iPhone camera offer a phone call.
